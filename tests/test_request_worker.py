@@ -135,7 +135,7 @@ class RequestWorkerTests(unittest.TestCase):
         self.assertTrue(report['deadline_exceeded'])
 
     def test_expired_transport_budget_does_not_launch_a_process(self):
-        budget = RequestBudget(time.monotonic() - 61)
+        budget = RequestBudget(time.monotonic() - 175)
         runner = self.runner()
         with patch('medlens.request_worker.subprocess.Popen') as launch:
             report = runner.run_with_budget(self.request, self.root / 'expired' / 'run', None, budget)
@@ -265,18 +265,20 @@ class RequestWorkerTests(unittest.TestCase):
             def __call__(self, *args):
                 raise AssertionError('service bypassed bounded runner')
             def run_with_budget(inner, request, output, progress, budget):
-                self.assertGreaterEqual(budget.elapsed(), 2)
+                self.assertGreaterEqual(budget.elapsed(), 61)
+                self.assertGreater(budget.work_deadline, time.monotonic())
                 return {'status':'failed','stage':'answer','deadline_exceeded':True,
                     'answer':{'status':'not_completed'},
                     'native_worker_cleanup':{'confirmed':True,'worker_reaped':True,'group_absent':True}}
         service = JobService(self.root / 'service', DeadlineRunner())
         self.addCleanup(service.close)
-        job = service.submit_started(self.request, time.monotonic() - 2)
+        job = service.submit_started(self.request, time.monotonic() - 61)
         service._future.result(timeout=3)
         job = service.get(job['request_id'])
         self.assertEqual(job['error']['code'], 'search_timeout')
         self.assertEqual(job['result']['answer']['status'], 'not_completed')
-        self.assertGreaterEqual(job['timing']['terminal_after_cleanup_seconds'], 2)
+        self.assertEqual(job['timing']['timeout_seconds'], 180)
+        self.assertGreaterEqual(job['timing']['terminal_after_cleanup_seconds'], 61)
         self.assertTrue(job['timing']['cleanup_confirmed'])
         self.assertEqual(service.health()['status'], 'ready')
         service.observe_delivery(job['request_id'], scope='http-asgi-body-sent')

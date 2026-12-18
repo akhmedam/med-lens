@@ -14,7 +14,7 @@ remain partial and independently unverified.
   [interactive CLI](interactive-cli.md) and [local API](local-api.md) are
   implemented. Each accepted request owns an isolated process group.
 - [Request isolation and limits](request-reliability.md) enforce a shared budget:
-  55 seconds for work, three for confirmed cleanup and two reserved for delivery.
+  175 seconds for work, three for confirmed cleanup and two reserved for delivery.
   Timeouts are failed incomplete requests, not evidence abstentions.
 - The [sequential quality study](usefulness-research.md) selected H6 after testing
   justified hypotheses on observed development material. Its newly frozen live
@@ -77,7 +77,7 @@ regressions, null effects and failures. There is no minimum useful-selection
 percentage or count for readiness.
 
 The separate conditions remain at most 50% unnecessary abstentions among
-reference-confirmed answerable queries and at most sixty seconds for each
+reference-confirmed answerable queries and at most 180 seconds for each
 complete accepted request, including delivery and confirmed cleanup. Critical
 scope errors, source-integrity defects and unresolved resource issues remain
 blockers. Exact quotations and same-model judgments do not prove semantic

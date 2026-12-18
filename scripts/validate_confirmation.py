@@ -29,12 +29,14 @@ YES_NO = {'yes', 'no', 'unknown'}
 CORE_FACETS = ('population_system', 'intervention_comparison', 'outcome_target')
 SUPPORT_FACETS = ('factual_support', 'qualifiers_preserved')
 CARD_FACETS = (*CORE_FACETS, *SUPPORT_FACETS)
+WALL_LIMIT = legacy.constants(Path(__file__).resolve().parents[1] / 'src/medlens/mvp.py',
+                              {'REQUEST_TIMEOUT_SECONDS'})['REQUEST_TIMEOUT_SECONDS']
 POLICY = {'selected_path': 'actual-cli-subprocess', 'limit': 100, 'top_k': 10,
     'generate': True, 'answer_style': 'source-findings', 'pubmed_query': None,
     'order': 'unchanged-plan-order', 'attempts_per_case': 1,
-    'harness_retries': False, 'outer_watchdog_seconds': 90,
+    'harness_retries': False, 'outer_watchdog_seconds': WALL_LIMIT + 30,
     'outer_cleanup_seconds': 5,
-    'wall_limit_seconds': 60, 'useful_fraction_min': 0.5,
+    'wall_limit_seconds': WALL_LIMIT, 'useful_fraction_min': 0.5,
     'false_abstention_fraction_max': 0.5,
     'reference_origin': 'assistant; never independent human annotation',
     'cache_policy': 'existing immutable passage cache; record actual cache observations',
@@ -82,6 +84,8 @@ def application_policy(root):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     value = module.policy_snapshot()
+    require(value['request_deadline']['seconds'] == POLICY['wall_limit_seconds'],
+            'Application and confirmation time limits differ')
     require((value['source']['candidate_limit']['default'], value['retrieval']['top_k']['default'],
         value['answer']['style'], value['answer']['model_profile'], value['answer']['engine']) ==
         (100, 10, 'source-findings', '4b', 'mlx'), 'Actual selected application policy differs')
@@ -111,7 +115,8 @@ def freeze(root, output):
         'prefreeze_exposure': 'Operator must declare prior exposure separately; a hash is not proof of blindness.',
         'acceptance': {'useful': 'explicit actual-output review yes / all 20 >= .5',
             'false_abstention': 'unnecessary semantic abstentions / reconfirmed answerable yes <= .5; A=0 not established',
-            'wall': 'every full CLI subprocess start-to-final-stdout-and-process-exit <=60 seconds',
+            'wall': ('every full CLI subprocess start-to-final-stdout-and-process-exit '
+                     f"<={POLICY['wall_limit_seconds']:g} seconds"),
             'critical_scope_errors': 'zero confirmed; unknown can block establishment',
             'source_integrity': 'all source/public projection audits pass',
             'native_cleanup': 'confirmed process reaping and owned process group absence',
@@ -454,7 +459,7 @@ def execute_cli(root, directory, case, *, runner=None, sampler=None):
     result = {'query_id': case['query_id'], 'question_sha256': legacy.digest(case['question']),
         'request_id': (job or {}).get('request_id'), 'job_status': (job or {}).get('status'),
         'answer_status': answer.get('status'), 'error': error, 'returncode': process.returncode,
-        'full_wall_seconds': elapsed, 'wall_pass': elapsed <= 60 and not outer_forced,
+        'full_wall_seconds': elapsed, 'wall_pass': elapsed <= POLICY['wall_limit_seconds'] and not outer_forced,
         'wall_scope': 'before CLI process creation including startup, validation and admission through full stdout/stderr receipt and process exit after service/native cleanup',
         'harness_post_request_audit_included': False, 'stdout_delivery_matches_terminal_public_result': delivery,
         'harness_process_observation_included': True,

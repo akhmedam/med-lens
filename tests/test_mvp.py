@@ -9,9 +9,19 @@ import unittest
 from medlens.api_contract import SearchRequest
 from medlens.mvp import (POLICY_ID, ANSWER_STYLE, ANSWER_MODEL, INFERENCE_ENGINE,
                          EMBEDDING_DEVICE, policy_snapshot)
+from medlens.request_deadline import RequestBudget
 
 
 class MVPPolicyTests(unittest.TestCase):
+    def test_request_deadlines_share_one_three_minute_budget(self):
+        policy = policy_snapshot()
+        budget = RequestBudget(started=1000.0)
+        self.assertEqual(policy['id'], 'medlens-mvp-source-findings-v3')
+        self.assertEqual(policy['request_deadline']['seconds'], 180)
+        self.assertEqual(budget.seconds, policy['request_deadline']['seconds'])
+        self.assertEqual(budget.work_deadline, 1175)
+        self.assertEqual(budget.cleanup_deadline, 1178)
+
     def test_snapshot_matches_the_accepted_request_and_fixed_runtime(self):
         snapshot = policy_snapshot()
         request = SearchRequest('What is known about inflammation?')

@@ -1,7 +1,7 @@
 # Request isolation and source-selection limits
 
-The current application policy is `medlens-mvp-source-findings-v2`, with selector
-`source-findings-task-scoped-v5-candidate1`. The CLI and local API share these
+The current application policy is `medlens-mvp-source-findings-v3`, with selector
+`source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. The CLI and local API share these
 rules. This page describes implementation and consumed development observations;
 it does not replace a frozen confirmation record or establish clinical quality.
 
@@ -10,9 +10,14 @@ it does not replace a frozen confirmation record or establish clinical quality.
 | Boundary | Policy |
 | --- | --- |
 | Start | HTTP ingress before body validation; CLI before validation/admission, or invocation for a one-shot command |
-| Work | Up to 55 seconds from that start, including acquisition, preparation, model loading and inference |
+| Work | Up to 175 seconds from that start, including acquisition, preparation, model loading and inference |
 | Cleanup | Three seconds reserved for terminating/reaping the owned request process group |
-| Delivery | Two seconds reserved for terminal delivery, within the 60-second request target |
+| Delivery | Two seconds reserved for terminal delivery, within the 180-second request target |
+
+Generation uses the time left after retrieval and model loading. For example,
+if those stages take 40 seconds, up to 135 seconds remain for generation.
+The evaluation harness allows an extra 30 seconds to recover a stuck CLI
+process. A result delivered after 180 seconds still fails the timing check.
 
 The parent supervises a fresh Python worker and its process group for each
 accepted request. BGE and Qwen run sequentially inside that lifetime. The native
@@ -34,7 +39,7 @@ The service records terminal time after cleanup. CLI delivery is observed after
 output flush; HTTP delivery is observed after the terminal ASGI body send. Client
 polling, receipt and output consumption require separate observation. Reserved
 time and supervisor enforcement do not prove that every client received a result
-within 60 seconds, or that every accepted candidate limit completed successfully.
+within 180 seconds, or that every accepted candidate limit completed successfully.
 
 ## Process memory and persistent artifacts
 

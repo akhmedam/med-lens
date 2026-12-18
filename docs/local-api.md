@@ -4,7 +4,7 @@ The loopback API exposes the [supported MVP](mvp.md): fresh PubMed titles and
 abstracts → BGE/MPS Dense ranking → Qwen3.5-4B/MLX source-findings cards. It uses
 the same policy as the terminal CLI. Submission returns an ID immediately;
 clients poll progress and the structured result. One job may run at a time.
-The application policy is `medlens-mvp-source-findings-v2`, with selector
+The application policy is `medlens-mvp-source-findings-v3`, with selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -109,7 +109,7 @@ be disjoint.
 ## Lifetime and shutdown
 
 The request clock starts at HTTP ingress, before body validation and admission.
-The 60-second policy allocates 55 seconds to work, three to cleanup and two to
+The 180-second policy allocates 175 seconds to work, three to cleanup and two to
 terminal delivery. The supervisor owns a fresh process group per accepted job,
 including the pipeline and its native MLX descendant. At the work deadline it
 terminates the group and confirms reaping before releasing the admission lane.

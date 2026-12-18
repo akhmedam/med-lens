@@ -11,7 +11,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
@@ -340,6 +340,24 @@ class ProspectiveConfirmationTests(unittest.TestCase):
             result = tool.freeze(self.root, output)
         self.assertFalse(result['semantic_cases_parsed'])
         self.assertTrue((output / 'manifest.json').is_file())
+        manifest = tool.load(output / 'manifest.json')
+        self.assertEqual(manifest['policy']['wall_limit_seconds'], 180)
+        self.assertIn('<=180 seconds', manifest['acceptance']['wall'])
+        self.assertGreater(manifest['policy']['outer_watchdog_seconds'], 180)
+
+    def test_watchdog_grace_does_not_extend_the_request_limit(self):
+        case = {'query_id': 'fictional', 'question': 'A fictional question?'}
+        runner = MagicMock()
+        runner.return_value.communicate.return_value = (b'', b'')
+        with patch.object(tool, 'OwnedProcessTree') as tree:
+            owner = tree.return_value.__enter__.return_value
+            owner.result.return_value = {'confirmed_observed_tree_absent': True}
+            for elapsed, passed in ((61, True), (180, True), (180.01, False)):
+                with self.subTest(elapsed=elapsed), patch.object(
+                        tool.time, 'perf_counter', side_effect=[0, elapsed]):
+                    result = tool.execute_cli(SCRIPTS.parent, self.root / str(elapsed), case,
+                                              runner=runner, sampler=MagicMock())
+                    self.assertEqual(result['wall_pass'], passed)
 
     def test_false_abstention_denominator_and_unknown_answerability_bounds(self):
         rows = quality_rows()

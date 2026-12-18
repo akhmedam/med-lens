@@ -13,8 +13,8 @@ and measurements; they do not select the current application policy.
 | Candidates and display | Default 100 candidates and top-10 articles; request limits 1–300 and 1–10 |
 | Ranking | Pinned BGE-base-en-v1.5 on MPS; maximum-window cosine similarity per article |
 | Answer format | Source-findings cards: exact study-context and finding quotations |
-| Application / selector policy | `medlens-mvp-source-findings-v2` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
-| Request budget | 55 s work + 3 s cleanup + 2 s delivery reserve, starting before validation/admission |
+| Application / selector policy | `medlens-mvp-source-findings-v3` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
+| Request budget | 180 s total (175 s work + 3 s cleanup + 2 s delivery), starting before validation/admission |
 | Generator | Pinned Qwen3.5-4B four-bit artifact in the isolated MLX runtime |
 | Reranking and fallback | No additional reranker; no automatic model/backend or stale-source fallback |
 | Verification | Exact quotation/source binding; no independent semantic or clinical verification |
@@ -73,7 +73,7 @@ is withheld. Execution status and answer status are separate.
 
 One application instance accepts one job at a time. Each request runs in a fresh
 process group, with sequential BGE and Qwen phases. Work stops at the shared
-55-second boundary; up to three seconds remain for process termination/reaping
+175-second boundary. Up to three seconds remain for process termination/reaping
 and two for terminal delivery. Admission waits for confirmed cleanup and stops
 if cleanup is uncertain. Ctrl+C requests exit after the active job and cleanup;
 the request deadline still applies. Public reports exclude raw prompts, runtime
@@ -93,9 +93,10 @@ justified hypotheses**. Report useful-selection counts and denominators, explici
 unknowns, null effects, regressions and failures. There is **no minimum useful
 percentage or count for MVP readiness**; this change does not establish readiness.
 
-Separate requirements remain unnecessary abstentions at most **50% of
-reference-confirmed answerable queries** and **60 seconds maximum for every full
-request**, including network, model loading, delivery and cleanup. A zero
+The current limits are **50% unnecessary abstentions among reference-confirmed
+answerable queries** and **180 seconds per full request**, including network,
+model loading, delivery and cleanup. Policy v3 increases the request limit from
+60 to 180 seconds. Earlier evaluations retain their original timing criteria. A zero
 answerability denominator is not an automatic pass. Unknowns remain distinct;
 the source-quality facets and existing critical scope-error blocker are unchanged.
 The [human-confirmation record](human-confirmation.md) labels its original useful

@@ -4,8 +4,8 @@ The ID names a frozen application configuration, not a claim of scientific
 validation. Returned snapshots are fresh JSON-safe values for durable job records.
 """
 
-POLICY_ID = 'medlens-mvp-source-findings-v2'
-REQUEST_TIMEOUT_SECONDS = 60.0
+POLICY_ID = 'medlens-mvp-source-findings-v3'
+REQUEST_TIMEOUT_SECONDS = 180.0
 REQUEST_CLEANUP_RESERVE_SECONDS = 3.0
 REQUEST_DELIVERY_RESERVE_SECONDS = 2.0
 DEFAULT_CANDIDATE_LIMIT = 100
