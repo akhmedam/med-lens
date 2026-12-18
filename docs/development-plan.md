@@ -10,6 +10,9 @@ remain partial and independently unverified.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.
+- The [Windows Qwen benchmark](windows-local-qwen.md) compares CPU and Vulkan
+  on fixed abstracts. Windows application integration and live validation remain
+  separate from this local inference experiment.
 - Fresh PubMed acquisition, reusable vectors, source-bound quotations, the
   [interactive CLI](interactive-cli.md) and [local API](local-api.md) are
   implemented. Each accepted request owns an isolated process group.
