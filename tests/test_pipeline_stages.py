@@ -1,7 +1,7 @@
 """Offline contracts at the boundary between search, evidence and generation."""
 
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -68,6 +68,15 @@ class PipelineStageTests(TestCase):
         self.runtime.close.assert_called_once_with()
         self.assertTrue(report["runtime_closed"])
         self.assertEqual(public_report(report)["answer"]["status"], "partial")
+
+    def test_ranking_and_evidence_share_one_matrix_product(self):
+        vectors = self.index.vectors
+        self.index.vectors = MagicMock()
+        self.index.vectors.__matmul__.side_effect = vectors.__matmul__
+        report = self.run_search(top_k=1)
+        self.assertEqual(report["status"], "complete")
+        self.index.vectors.__matmul__.assert_called_once()
+        self.assertTrue(report["context"]["sources"])
 
     def test_invalid_vector_releases_encoder_before_reporting_failure(self):
         with patch.object(Encoder, "encode_queries", return_value=(np.zeros((2, 768)), {})):

@@ -31,6 +31,38 @@ def tokenizer_identity(tokenizer):
         "special_tokens": False, "payload_format": "canonical-json-sources-v1"}
 
 
+def _retrieve(index, question, top_k, encoder_factory, release_accelerator, report):
+    """Keep the encoder local to retrieval and publish hits before cleanup."""
+    timings = report["timings"]
+    started = perf_counter()
+    encoder = encoder_factory()
+    timings["query_encoder_constructor_seconds"] = perf_counter() - started
+    try:
+        index.verify_encoder(encoder)
+        vectors, encoding = encoder.encode_queries([question])
+        if vectors.shape != (1, 768):
+            raise ValueError("Expected exactly one BGE query vector")
+        query = vectors[0]
+        timings["query_encode_seconds"] = encoding["encode_seconds"]
+        search_started = perf_counter()
+        hits, scores = index.search_with_scores(query, top_k)
+        timings["dense_search_seconds"] = perf_counter() - search_started
+        report["retrieval"] = {
+            "method": "dense-cosine-max-window",
+            "results": hits,
+            "query_vector_sha256": hashlib.sha256(query.astype(np.float32).tobytes()).hexdigest(),
+            "encoder": encoder.info,
+            "encoding": encoding,
+        }
+    finally:
+        del encoder
+        gc.collect()
+        if release_accelerator:
+            release_accelerator()
+    timings["retrieval_seconds"] = perf_counter() - started
+    return [hit["pmid"] for hit in hits], scores
+
+
 def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory,
                  generate=False, rerank=False, top_k=10, answer_style="draft", checkpoint=None,
                  release_accelerator=None):
@@ -76,6 +108,18 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         if checkpoint:
             checkpoint(report)
 
+    def pack_evidence(ranking, scores):
+        started = perf_counter()
+        save("context")
+        report["context"] = build_context(
+            index.dataset, index.window_manifest, index.windows,
+            ranking, scores, tokenizer, info, config=context_config,
+        )
+        timings = report["timings"]
+        elapsed = perf_counter() - started
+        timings["context_seconds"] = timings.get("context_seconds", 0.0) + elapsed
+        save("context-complete")
+
     def model():
         nonlocal runtime
         if runtime is None:
@@ -88,39 +132,13 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
 
     try:
         save("retrieval")
-        tick = perf_counter()
-        encoder = encoder_factory()
-        report["timings"]["query_encoder_constructor_seconds"] = perf_counter() - tick
-        try:
-            index.verify_encoder(encoder)
-            vectors, encoding = encoder.encode_queries([question])
-            if vectors.shape != (1, 768):
-                raise ValueError("Expected exactly one BGE query vector")
-            report["timings"]["query_encode_seconds"] = encoding["encode_seconds"]
-            search_started = perf_counter()
-            hits = index.search(vectors[0], top_k)
-            report["timings"]["dense_search_seconds"] = perf_counter() - search_started
-            scores = np.clip(index.vectors @ vectors[0], -1.0, 1.0)
-            report["retrieval"] = {"method": "dense-cosine-max-window", "results": hits,
-                "query_vector_sha256": hashlib.sha256(vectors[0].astype(np.float32).tobytes()).hexdigest(),
-                "encoder": encoder.info, "encoding": encoding}
-        finally:
-            del encoder
-            gc.collect()
-            if release_accelerator:
-                release_accelerator()
-        report["timings"]["retrieval_seconds"] = perf_counter() - tick
+        ranking, scores = _retrieve(
+            index, question, top_k, encoder_factory, release_accelerator, report,
+        )
         save("retrieval-complete")
 
-        ranking = [h["pmid"] for h in hits]
-        tick = perf_counter()
-        save("context")
-        # Pack dense evidence before any optional model load, so a Qwen failure
-        # still leaves inspectable source passages in the checkpoint.
-        report["context"] = build_context(index.dataset, index.window_manifest, index.windows,
-            ranking, scores, tokenizer, info, config=context_config)
-        report["timings"]["context_seconds"] = perf_counter() - tick
-        save("context-complete")
+        # Preserve evidence even when a later model load or rerank fails.
+        pack_evidence(ranking, scores)
 
         tick = perf_counter()
         save("reranking")
@@ -140,12 +158,7 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         save("reranking-complete")
 
         if ranking != report["context"]["article_ranking"]:
-            tick = perf_counter()
-            save("context")
-            report["context"] = build_context(index.dataset, index.window_manifest, index.windows,
-                ranking, scores, tokenizer, info, config=context_config)
-            report["timings"]["context_seconds"] += perf_counter() - tick
-            save("context-complete")
+            pack_evidence(ranking, scores)
 
         tick = perf_counter()
         save("answer")

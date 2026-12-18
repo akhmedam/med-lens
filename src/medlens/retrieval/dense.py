@@ -69,6 +69,15 @@ class DenseIndex:
             raise DenseError("Query and passage encoders are incompatible")
 
     def search(self, query_vector, top_k: int = 10) -> list[dict]:
+        hits, _ = self.search_with_scores(query_vector, top_k)
+        return hits
+
+    def search_with_scores(self, query_vector, top_k: int = 10) -> tuple[list[dict], np.ndarray]:
+        """Return ranked articles and all window scores in original index order.
+
+        Only hits are truncated to top_k. Evidence assembly needs scores for
+        every window, including those outside the displayed articles.
+        """
         if type(top_k) is not int or top_k <= 0:
             raise DenseError("top_k must be a positive integer")
         query = np.asarray(query_vector, dtype=np.float32)
@@ -93,7 +102,7 @@ class DenseIndex:
                 "text_version_id": window["text_version_id"],
                 "best_window": {key: window[key] for key in ("window_id", "kind", "section_index",
                     "section_label", "source_path", "char_start", "char_end", "text", "provenance")}})
-        return hits
+        return hits, scores
 
     def run(self, query: str, encoder, top_k: int = 10) -> dict:
         if type(top_k) is not int or top_k <= 0:
