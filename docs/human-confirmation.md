@@ -1,5 +1,8 @@
 # Prospective human confirmation
 
+> The protocol below preserves the historical 60-second limit. New requests
+> follow the [180-second application policy](mvp.md).
+
 ## Policy amendment — 2026-11-16
 
 The owner explicitly removed the useful-selection readiness floor in the
