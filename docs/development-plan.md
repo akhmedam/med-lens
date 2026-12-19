@@ -8,6 +8,8 @@ remain partial and independently unverified.
 
 ## Current state
 
+- The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
+  behavior, offline regression checks and the provenance of the H6 measurements.
 - Fresh PubMed acquisition, reusable vectors, source-bound quotations, the
   [interactive CLI](interactive-cli.md) and [local API](local-api.md) are
   implemented. Each accepted request owns an isolated process group.

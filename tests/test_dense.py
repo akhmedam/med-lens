@@ -39,6 +39,17 @@ def query_vector():
 
 
 class DenseTests(unittest.TestCase):
+    def test_scored_search_keeps_window_order_and_is_independent_across_calls(self):
+        index = small_index()
+        query = query_vector()
+        hits, scores = index.search_with_scores(query, top_k=1)
+        self.assertEqual(hits, index.search(query, top_k=1))
+        np.testing.assert_array_equal(scores, index.vectors[:, 0])
+        other_hits, other_scores = index.search_with_scores(-query, top_k=1)
+        self.assertEqual(other_hits[0]["pmid"], "3")
+        np.testing.assert_array_equal(other_scores, -scores)
+        self.assertFalse(np.shares_memory(scores, other_scores))
+
     def test_exact_cosine_distance_and_max_not_mean_article_score(self):
         index=small_index();hits=index.search(query_vector())
         self.assertEqual([h['pmid'] for h in hits],['1','2','3'])
