@@ -24,8 +24,9 @@ def main():
         # thread is responsive. The supervisor still KILLs the group after a
         # short grace period when native code cannot service this signal.
         raise KeyboardInterrupt("Request supervisor requested termination")
-    signal.signal(signal.SIGTERM, terminate)
-    os.environ["MEDLENS_REQUEST_PROCESS_GROUP"] = str(os.getpgrp())
+    if os.name == "posix":
+        signal.signal(signal.SIGTERM, terminate)
+        os.environ["MEDLENS_REQUEST_PROCESS_GROUP"] = str(os.getpgrp())
     os.environ["MEDLENS_REQUEST_WORK_DEADLINE"] = str(value["work_deadline"])
     wait = value["pubmed_not_before"] - time.monotonic()
     if wait > 0:

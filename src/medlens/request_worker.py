@@ -1,4 +1,4 @@
-"""Short-lived request processes, with an owned process group and hard deadline.
+"""Short-lived request processes with an owned process tree and hard deadline.
 
 Only the child imports the live/model pipeline. Protocol state is kept in private
 atomic files so arbitrary dependency logging cannot corrupt the control channel.
@@ -112,7 +112,7 @@ def _signal_group(pgid, sig):
         pass
 
 
-def _cleanup(process, deadline, *, forced):
+def _cleanup_posix(process, deadline, *, forced):
     """Reap our direct child and verify the entire owned group disappeared.
 
     An unreaped orphan/unknown survivor fails this proof and closes admission;
@@ -162,7 +162,7 @@ class IsolatedRunner:
     def __call__(self, request, output, progress=None):
         return self.run_with_budget(request, output, progress, RequestBudget(time.monotonic()))
 
-    def run_with_budget(self, request, output, progress, budget):
+    def run_with_budget(self, request, output, progress, budget, *, cancel_event=None):
         output = Path(output)
         if output.exists() or output.is_symlink():
             raise FileExistsError("Choose a fresh output directory")
@@ -180,8 +180,10 @@ class IsolatedRunner:
             "cache_root": str(self.cache_root), "output": str(output),
             "work_deadline": budget.work_deadline, "pubmed_not_before": self._pubmed_not_before})
         process = None
+        job = None
         report = None
         timed_out = False
+        cancelled = False
         stage = "setup"
         last_progress = None
         cleanup = {"confirmed": True, "worker_reaped": True, "group_absent": True,
@@ -190,15 +192,26 @@ class IsolatedRunner:
         try:
             if time.monotonic() >= budget.work_deadline:
                 timed_out = True
+            elif cancel_event is not None and cancel_event.is_set():
+                cancelled = True
             else:
                 with log_path.open("xb") as log:
-                    # A new session owns every native descendant. MLX checks the
-                    # explicit group identity before inheriting this group.
-                    process = subprocess.Popen([sys.executable, "-I", "-u", str(self.worker_script), str(payload)],
-                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                    command = [sys.executable, "-I", "-u"]
+                    if os.name == "nt":
+                        from ._windows_job import RequestJob
+                        job = RequestJob()
+                        command.extend(["-S", str(Path(__file__).with_name("_windows_job.py")), job.name])
+                        options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                    else:
+                        options = {"start_new_session": True}
+                    process = subprocess.Popen([*command, str(self.worker_script), str(payload)],
+                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, **options)
                 while process.poll() is None:
                     if time.monotonic() >= budget.work_deadline:
                         timed_out = True
+                        break
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
                         break
                     value = None
                     try:
@@ -220,11 +233,9 @@ class IsolatedRunner:
                                 raise _ProgressFailure("Durable request progress failed") from exc
                         last_progress = value
                     time.sleep(min(POLL_SECONDS, max(0.0, budget.work_deadline - time.monotonic())))
-                if process.poll() is None:
+                if time.monotonic() > budget.work_deadline:
                     timed_out = True
-                elif time.monotonic() > budget.work_deadline:
-                    timed_out = True
-                elif process.returncode == 0:
+                elif not cancelled and process.returncode == 0:
                     report = _validated_worker_report(_read_json(result_path), request, nonce)
         except _ProgressFailure:
             report = _failure(request, stage, "RequestProgressError")
@@ -233,11 +244,21 @@ class IsolatedRunner:
             report = _failure(request, stage, "RequestWorkerError")
         finally:
             if process is not None:
-                cleanup = _cleanup(process, budget.cleanup_deadline, forced=timed_out or process.poll() is None)
+                forced = timed_out or cancelled or process.poll() is None
+                if job is None:
+                    cleanup = _cleanup_posix(process, budget.cleanup_deadline, forced=forced)
+                else:
+                    deadline = min(budget.cleanup_deadline, time.monotonic() + budget.cleanup_reserve)
+                    cleanup = job.cleanup(process, deadline, forced=forced)
+            elif job is not None:
+                job.close()
             self._pubmed_not_before = time.monotonic() + 0.4
         if timed_out:
             report = _failure(request, stage, "RequestDeadlineExceeded")
             report["deadline_exceeded"] = True
+        elif cancelled:
+            report = _failure(request, stage, "RequestCancelled")
+            report["status"] = "interrupted"
         elif report is None:
             report = _failure(request, stage, "RequestWorkerError")
         report["native_worker_cleanup"] = cleanup
@@ -250,7 +271,7 @@ class IsolatedRunner:
         if output.is_dir() and not output.is_symlink():
             # A successful live report also receives the independent cleanup proof.
             # Timeout keeps its partial run.json intact for diagnosis.
-            if not timed_out and (output / "run.json").is_file():
+            if not timed_out and not cancelled and (output / "run.json").is_file():
                 _atomic_json(output / "run.json", report)
             _atomic_json(output / "native-worker-cleanup.json", cleanup)
         return report
