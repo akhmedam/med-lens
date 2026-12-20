@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import platform
-import resource
 import sys
 import threading
 import time
@@ -213,9 +212,8 @@ def main() -> int:
         if peaks:
             report["memory_samples"] = peaks
         report["elapsed_seconds"] = time.perf_counter() - started
-        # ru_maxrss is bytes on macOS, KiB on Linux.
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        report["process_peak_rss_bytes"] = rss if sys.platform == "darwin" else rss * 1024
+        from medlens.inference.memory import peak_rss_bytes
+        report["process_peak_rss_bytes"] = peak_rss_bytes()
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")

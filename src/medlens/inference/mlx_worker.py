@@ -9,7 +9,6 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
 import sys
 import time
 
@@ -114,8 +113,7 @@ def _validate_request(value, nonce):
 
 
 def _rss_peak_bytes():
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return int(peak if sys.platform == "darwin" else peak * 1024)
+    return _sibling("memory").peak_rss_bytes()
 
 
 def _generate(mx, generate_step, model, request, *, constraint_cache=None):

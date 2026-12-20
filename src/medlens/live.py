@@ -5,11 +5,11 @@ import gc
 from importlib.metadata import version
 import json
 from pathlib import Path
-import resource
 import sys
 from time import perf_counter
 
 from medlens.generation.context import digest, source_section
+from medlens.inference.memory import peak_rss_bytes
 from medlens.ingestion.pubmed import PubMedClient
 from medlens.ingestion.snapshots import download_snapshot
 from medlens.parsing.dataset import build_dataset
@@ -37,8 +37,7 @@ def local_encoder_policy(model_dir, *, device='mps', batch_size=16):
 
 
 def sample_memory(stage):
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    row = {'stage': stage, 'process_peak_rss_bytes': rss if sys.platform=='darwin' else rss*1024}
+    row = {'stage': stage, 'process_peak_rss_bytes': peak_rss_bytes()}
     torch = sys.modules.get('torch')
     if torch is not None and torch.backends.mps.is_available():
         row.update(mps_tensor_bytes=torch.mps.current_allocated_memory(),

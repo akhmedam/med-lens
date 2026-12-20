@@ -7,13 +7,13 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import platform
-import resource
 import statistics
 import subprocess
 import sys
 from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
+from medlens.inference.memory import peak_rss_bytes
 from medlens.evaluation.formats import parse_queries, parse_qrels
 from medlens.evaluation.metrics import evaluate, macro_average
 from medlens.reranking.medcpt import sha_file
@@ -51,8 +51,7 @@ def distribution(values):
 
 
 def peak_rss():
-    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return value if sys.platform == 'darwin' else value * 1024
+    return peak_rss_bytes()
 
 
 def write(path, report):

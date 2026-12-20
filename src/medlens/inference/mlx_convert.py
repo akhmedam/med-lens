@@ -6,7 +6,6 @@ import importlib.metadata
 import json
 import math
 from pathlib import Path
-import resource
 import struct
 import time
 
@@ -181,6 +180,7 @@ def main(argv=None):
     if packages != PACKAGES:
         raise RuntimeError('Isolated MLX package versions differ from pins: '+str(packages))
     # These imports must happen only inside the isolated native environment.
+    import resource  # The converter runs only on macOS, where ru_maxrss is bytes.
     import mlx.core as mx
     import mlx.nn as nn
     from importlib import import_module

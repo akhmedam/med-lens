@@ -6,15 +6,14 @@ import json
 import os
 from pathlib import Path
 import platform
-import resource
 import statistics
-import sys
 from time import perf_counter
 
 ROOT=Path(__file__).resolve().parents[1]
 os.environ.setdefault('HF_HOME',str(ROOT/'.cache/huggingface'))
 os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN']='1'
 
+from medlens.inference.memory import peak_rss_bytes
 from medlens.dates import publication_interval,select_publication_dates
 from medlens.evaluation.formats import parse_queries
 from medlens.generation.context import build_context,source_section
@@ -31,8 +30,7 @@ def timed(fn):
 def dist(values):
     return {'min':min(values),'median':statistics.median(values),'max':max(values),'count':len(values)}
 def rss():
-    value=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return value if sys.platform=='darwin' else value*1024
+    return peak_rss_bytes()
 
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 

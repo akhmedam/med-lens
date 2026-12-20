@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import resource
 import statistics
 import subprocess
 import sys
@@ -17,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault('HF_HOME', str(ROOT/'.cache/huggingface'))
 os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
 
+from medlens.inference.memory import peak_rss_bytes
 from medlens.corpus import build_collection, inspect_collection
 from medlens.evaluation.formats import parse_queries
 from medlens.resources import load_collection_profile
@@ -34,8 +34,7 @@ def write(path, value):
 
 
 def rss():
-    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return value if sys.platform == 'darwin' else value*1024
+    return peak_rss_bytes()
 
 
 def timed(call):
