@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import resource
 import sys
 from datetime import datetime, timezone
 
@@ -14,6 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("HF_HOME", str(ROOT / ".cache/huggingface"))
 os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
 
+from medlens.inference.memory import peak_rss_bytes
 from medlens.evaluation.formats import parse_queries, parse_qrels
 from medlens.evaluation.metrics import evaluate, macro_average
 from medlens.parsing.dataset import load_dataset
@@ -106,8 +106,7 @@ def main():
         raise
     finally:
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        report["process_peak_rss_bytes"] = peak if sys.platform == "darwin" else peak * 1024
+        report["process_peak_rss_bytes"] = peak_rss_bytes()
         checkpoint()
     return 0
 

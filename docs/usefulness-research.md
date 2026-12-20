@@ -15,6 +15,9 @@ timings, checks and hashes of the local original artifacts.
 
 ## Acceptance criteria
 
+> These criteria describe the recorded study. For new evaluations the
+> [current application policy](mvp.md) allows 180 seconds per request.
+
 On 2026-11-16 the owner removed only the minimum useful-selection threshold.
 The objective is the best measured quality among justified tested variants,
 not proof of a global optimum. Retain at most **50% unnecessary abstentions

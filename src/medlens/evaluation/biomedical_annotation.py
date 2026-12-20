@@ -254,7 +254,7 @@ def build_packet(plan_path, runs_root, output, *, depth=None):
         template = implementation['biomedical_annotation.html'].decode('utf-8')
         require(template.count('__PACKAGE_JSON__') == 1, 'Template package placeholder differs')
         _write(stage/'index.html',template.replace('__PACKAGE_JSON__',embedded).encode('utf-8'))
-        files = {str(p.relative_to(stage)):{'bytes':p.stat().st_size,'sha256':byte_hash(p.read_bytes())}
+        files = {p.relative_to(stage).as_posix():{'bytes':p.stat().st_size,'sha256':byte_hash(p.read_bytes())}
                  for p in sorted(stage.rglob('*')) if p.is_file()}
         manifest = {'schema_version':VERSION, 'kind':'medlens-biomedical-annotation-manifest', 'status':'complete',
             'package_id':package['package_id'], 'identity':identity, 'sources':sources, 'files':files,

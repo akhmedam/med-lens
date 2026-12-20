@@ -4,6 +4,7 @@ The parent process never imports MLX. A dedicated interpreter owns the native
 model and weights; each request creates and releases its own unquantized KV cache.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -151,6 +152,7 @@ class MlxRuntime:
                  load_timeout=180.0, stderr_path=None, verify_weights=False, model=DEFAULT_MODEL):
         self._lock = threading.RLock()
         self._process = None
+        self._pipe_executor = None
         self._stderr = None
         self._closed = False
         self._cleanup_confirmed = False
@@ -160,9 +162,10 @@ class MlxRuntime:
         # The application supervisor owns a process group spanning BGE + MLX.
         # Standalone research runtimes retain their independent session contract.
         group = os.environ.get("MEDLENS_REQUEST_PROCESS_GROUP")
-        self._owns_process_group = group != str(os.getpgrp())
+        self._owns_process_group = os.name == "posix" and group != str(os.getpgrp())
         self._request_work_deadline = None
-        if not self._owns_process_group:
+        if not self._owns_process_group and (
+                os.name == "posix" or "MEDLENS_REQUEST_WORK_DEADLINE" in os.environ):
             deadline = float(os.environ["MEDLENS_REQUEST_WORK_DEADLINE"])
             if not math.isfinite(deadline):
                 raise ValueError("Invalid request work deadline")
@@ -199,8 +202,13 @@ class MlxRuntime:
                 "--root", str(root), "--model", model, "--artifact-id", manifest["artifact_id"]],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
                 bufsize=0, start_new_session=self._owns_process_group)
-            os.set_blocking(self._process.stdout.fileno(), False)
-            os.set_blocking(self._process.stdin.fileno(), False)
+            if os.name == "nt":
+                # Windows selectors cannot wait on anonymous pipes. Keep the
+                # protocol testable with a local stand-in, without importing MLX.
+                self._pipe_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-pipe")
+            else:
+                os.set_blocking(self._process.stdout.fileno(), False)
+                os.set_blocking(self._process.stdin.fileno(), False)
             ready = self._read(time.monotonic() + load_timeout)
             if (not isinstance(ready, dict) or ready.get("op") != "ready"
                     or ready.get("protocol") != PROTOCOL or type(ready.get("protocol")) is not int
@@ -245,6 +253,21 @@ class MlxRuntime:
             self._shutdown()
             raise
 
+    def _pipe_io(self, stream, event, operation, argument, deadline):
+        wait = deadline - time.monotonic()
+        if wait <= 0:
+            raise TimeoutError("MLX worker pipe timed out")
+        if self._pipe_executor is not None:
+            # A timeout always leads to shutdown, which closes the other end
+            # before joining the thread. Never queue another operation on it.
+            future = self._pipe_executor.submit(operation, stream.fileno(), argument)
+            return future.result(timeout=max(0.0, deadline - time.monotonic()))
+        with selectors.DefaultSelector() as selector:
+            selector.register(stream, event)
+            if not selector.select(wait):
+                raise TimeoutError("MLX worker pipe timed out")
+        return operation(stream.fileno(), argument)
+
     def _read(self, deadline):
         if self._request_work_deadline is not None:
             deadline = min(deadline, self._request_work_deadline)
@@ -258,14 +281,8 @@ class MlxRuntime:
                 return _strict_json(line)
             if len(self._buffer) >= MAX_LINE_BYTES:
                 raise RuntimeError("Oversized MLX protocol message")
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("MLX worker response timed out")
-            with selectors.DefaultSelector() as selector:
-                selector.register(self._process.stdout, selectors.EVENT_READ)
-                if not selector.select(remaining):
-                    raise TimeoutError("MLX worker response timed out")
-            chunk = os.read(self._process.stdout.fileno(), min(65536, MAX_LINE_BYTES - len(self._buffer)))
+            chunk = self._pipe_io(self._process.stdout, selectors.EVENT_READ, os.read,
+                min(65536, MAX_LINE_BYTES - len(self._buffer)), deadline)
             if not chunk:
                 raise RuntimeError("MLX worker exited without a complete response")
             self._buffer.extend(chunk)
@@ -278,15 +295,8 @@ class MlxRuntime:
             raise RuntimeError("Oversized MLX request")
         remaining = memoryview(payload)
         while remaining:
-            wait = deadline - time.monotonic()
-            if wait <= 0:
-                raise TimeoutError("MLX worker request timed out")
-            with selectors.DefaultSelector() as selector:
-                selector.register(self._process.stdin, selectors.EVENT_WRITE)
-                if not selector.select(wait):
-                    raise TimeoutError("MLX worker request timed out")
             try:
-                count = os.write(self._process.stdin.fileno(), remaining)
+                count = self._pipe_io(self._process.stdin, selectors.EVENT_WRITE, os.write, remaining, deadline)
             except BlockingIOError:
                 continue
             if count <= 0:
@@ -423,13 +433,18 @@ class MlxRuntime:
                     try:
                         process.wait(timeout=1)
                     except subprocess.TimeoutExpired:
-                        self._signal_or_reap(process, signal.SIGKILL)
+                        if os.name == "nt":
+                            process.kill()
+                        else:
+                            self._signal_or_reap(process, signal.SIGKILL)
                         process.wait(timeout=5)
                 else:
                     process.wait()
         finally:
             # Even an uncertain signal/reap outcome must close protocol/log FDs;
             # it must not hide the original EOF error with an avoidable leak.
+            if getattr(self, "_pipe_executor", None) is not None:
+                self._pipe_executor.shutdown(wait=process.poll() is not None, cancel_futures=True)
             if process is not None:
                 for stream in (process.stdin, process.stdout):
                     if stream is not None:

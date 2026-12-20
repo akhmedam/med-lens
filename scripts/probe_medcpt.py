@@ -6,11 +6,10 @@ import gc
 import hashlib
 import json
 from pathlib import Path
-import resource
 import statistics
-import sys
 
 ROOT=Path(__file__).resolve().parents[1]
+from medlens.inference.memory import peak_rss_bytes
 from medlens.generation.context import source_section
 from medlens.parsing.dataset import load_dataset
 from medlens.reranking.medcpt import (MedCPTScorer,PairBudgetError,download_assets,
@@ -138,8 +137,7 @@ def main():
         raise
     finally:
         report['finished_at']=datetime.now(timezone.utc).isoformat()
-        peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        report['process_peak_rss_bytes']=peak if sys.platform=='darwin' else peak*1024
+        report["process_peak_rss_bytes"] = peak_rss_bytes()
         checkpoint()
     summary={key:report[key] for key in ('schema_version','status','started_at','finished_at',
         'queries_sha256','artifacts','tokenizer','code_sha256','selection','boundary_checks','process_peak_rss_bytes')}

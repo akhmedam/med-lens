@@ -106,7 +106,7 @@ def source_hashes(root):
         'docs/final-validation-protocol.md', 'scripts/prepare_models.py',
         'requirements-macos-arm64.lock',
         'requirements-mlx-macos-arm64.lock', 'configs/model-assets.json', 'configs/mlx-assets.json')]
-    return {str(p.relative_to(root)): file_sha(p) for p in paths}
+    return {p.relative_to(root).as_posix(): file_sha(p) for p in paths}
 
 
 def application_policy(root):
@@ -141,7 +141,7 @@ def asset_identity(root):
             if actual['sha256'] != expected_sha or (
                     isinstance(expected, dict) and actual['bytes'] != expected['bytes']):
                 raise ValueError('Asset file differs from its pinned checksum/size: ' + str(target))
-            files[str(target.relative_to(root))] = actual
+            files[target.relative_to(root).as_posix()] = actual
     return {'manifests': manifests, 'actual_asset_files': files}
 
 

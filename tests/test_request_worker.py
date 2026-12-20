@@ -1,4 +1,4 @@
-"""Actual process-group/deadline checks with tiny Python workers and no ML/network."""
+"""Actual process-tree/deadline checks with tiny Python workers and no ML/network."""
 
 import json
 import os
@@ -6,9 +6,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
+
+import psutil
 
 from medlens.api_backend import make_local_runner
 from medlens.api_contract import SearchRequest
@@ -21,12 +24,11 @@ FAKE_WORKER = r'''import json, os, pathlib, signal, subprocess, sys, time
 path = pathlib.Path(sys.argv[1])
 value = json.loads(path.read_text())
 mode = json.loads((pathlib.Path(value['root']) / 'mode.json').read_text())
-(path.parent / 'worker-identity.json').write_text(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp()}))
-(path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'answer','status':'running'}))
+(path.parent / 'worker-identity.json').write_text(json.dumps({'pid':os.getpid()}))
 output = pathlib.Path(value['output'])
 output.mkdir()
 (output / 'run.json').write_text('partial checkpoint')
-if mode.get('hang'):
+if mode.get('hang') or mode.get('leave_child'):
     # The normal TERM path reaps its descendant before exiting, just as MLX
     # close does. A second fixture verifies KILL when the worker ignores TERM.
     child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
@@ -35,7 +37,10 @@ if mode.get('hang'):
         try:child.wait(timeout=.2)
         except subprocess.TimeoutExpired:child.kill(); child.wait()
         raise SystemExit(1)
-    signal.signal(signal.SIGTERM, stop)
+    if os.name == 'posix':
+        signal.signal(signal.SIGTERM, stop)
+(path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'answer','status':'running'}))
+if mode.get('hang'):
     time.sleep(30)
 if mode.get('ignore_term'):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -92,7 +97,7 @@ class RequestWorkerTests(unittest.TestCase):
             pids.append(cleanup['worker_pid'])
             self.assertEqual(json.loads((output / 'run.json').read_text()), report)
             self.assertEqual(json.loads((output.parent / 'worker-outcome.json').read_text()), report)
-            with self.assertRaises(ProcessLookupError):os.kill(cleanup['worker_pid'], 0)
+            self.assertFalse(psutil.pid_exists(cleanup['worker_pid']))
         self.assertNotEqual(pids[0], pids[1])
 
     def test_candidate_and_topk_boundaries_share_budget_and_reach_fresh_child_verbatim(self):
@@ -123,8 +128,67 @@ class RequestWorkerTests(unittest.TestCase):
         self.assertEqual((output / 'run.json').read_text(), 'partial checkpoint')
         self.assertIn('answer', stages)
         descendant = int((output.parent / 'descendant.pid').read_text())
-        with self.assertRaises(ProcessLookupError):os.kill(descendant, 0)
+        self.assertFalse(psutil.pid_exists(descendant))
         self.assertTrue(json.loads((output / 'native-worker-cleanup.json').read_text())['confirmed'])
+
+    def test_cancellation_reaps_descendant_and_preserves_partial_checkpoint(self):
+        self.mode({'hang': True})
+        cancel = Event()
+        output = self.root / 'cancel' / 'run'
+        report = self.runner().run_with_budget(self.request, output, lambda *_: cancel.set(),
+            self.budget(), cancel_event=cancel)
+        self.assertEqual(report['status'], 'interrupted')
+        self.assertEqual(report['error']['type'], 'RequestCancelled')
+        self.assertTrue(report['native_worker_cleanup']['confirmed'])
+        self.assertTrue(report['native_worker_cleanup']['forced'])
+        self.assertFalse(psutil.pid_exists(int((output.parent / 'descendant.pid').read_text())))
+        self.assertEqual((output / 'run.json').read_text(), 'partial checkpoint')
+        self.assertEqual(json.loads((output.parent / 'worker-outcome.json').read_text()), report)
+
+    def test_cancel_before_start_never_spawns(self):
+        cancel = Event()
+        cancel.set()
+        with patch('medlens.request_worker.subprocess.Popen') as launch:
+            report = self.runner().run_with_budget(self.request, self.root / 'cancelled' / 'run',
+                None, self.budget(), cancel_event=cancel)
+        launch.assert_not_called()
+        self.assertEqual(report['status'], 'interrupted')
+        self.assertTrue(report['native_worker_cleanup']['confirmed'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows Job Object accounting')
+    def test_windows_job_cleans_surviving_child_after_successful_parent_exit(self):
+        self.mode({'leave_child': True})
+        output = self.root / 'left-child' / 'run'
+        # A Windows venv launcher can reap the leftover child itself on exit.
+        # Use the interpreter directly to exercise the supervisor's forced path.
+        with patch.object(sys, 'executable', sys._base_executable):
+            report = self.runner().run_with_budget(self.request, output, None, self.budget())
+        self.assertEqual(report['status'], 'complete')
+        cleanup = report['native_worker_cleanup']
+        self.assertEqual(cleanup['ownership'], 'windows-job')
+        self.assertTrue(cleanup['forced'])
+        self.assertTrue(cleanup['confirmed'])
+        self.assertFalse(psutil.pid_exists(int((output.parent / 'descendant.pid').read_text())))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows Job Object accounting')
+    def test_worker_must_join_the_windows_job_before_running_any_app_code(self):
+        from medlens._windows_job import RequestJob
+        job = RequestJob()
+        job.name += '-unavailable'
+        output = self.root / 'no-assignment' / 'run'
+        with patch('medlens._windows_job.RequestJob', return_value=job):
+            report = self.runner().run_with_budget(self.request, output, None, self.budget())
+        self.assertEqual(report['error']['type'], 'RequestWorkerError')
+        self.assertFalse((output.parent / 'worker-identity.json').exists())
+        self.assertTrue(report['native_worker_cleanup']['confirmed'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows Job Object accounting')
+    def test_unavailable_job_accounting_never_claims_confirmed_cleanup(self):
+        with patch('medlens._windows_job.RequestJob.active_count', side_effect=OSError):
+            report = self.runner().run_with_budget(self.request, self.root / 'unknown-job' / 'run',
+                None, self.budget())
+        self.assertFalse(report['native_worker_cleanup']['confirmed'])
+        self.assertFalse(report['native_worker_cleanup']['group_absent'])
 
     def test_uncooperative_worker_is_killed_before_cleanup_budget_expires(self):
         self.mode({'ignore_term':True})
@@ -135,7 +199,7 @@ class RequestWorkerTests(unittest.TestCase):
         self.assertTrue(report['deadline_exceeded'])
 
     def test_expired_transport_budget_does_not_launch_a_process(self):
-        budget = RequestBudget(time.monotonic() - 61)
+        budget = RequestBudget(time.monotonic() - 175)
         runner = self.runner()
         with patch('medlens.request_worker.subprocess.Popen') as launch:
             report = runner.run_with_budget(self.request, self.root / 'expired' / 'run', None, budget)
@@ -265,18 +329,20 @@ class RequestWorkerTests(unittest.TestCase):
             def __call__(self, *args):
                 raise AssertionError('service bypassed bounded runner')
             def run_with_budget(inner, request, output, progress, budget):
-                self.assertGreaterEqual(budget.elapsed(), 2)
+                self.assertGreaterEqual(budget.elapsed(), 61)
+                self.assertGreater(budget.work_deadline, time.monotonic())
                 return {'status':'failed','stage':'answer','deadline_exceeded':True,
                     'answer':{'status':'not_completed'},
                     'native_worker_cleanup':{'confirmed':True,'worker_reaped':True,'group_absent':True}}
         service = JobService(self.root / 'service', DeadlineRunner())
         self.addCleanup(service.close)
-        job = service.submit_started(self.request, time.monotonic() - 2)
+        job = service.submit_started(self.request, time.monotonic() - 61)
         service._future.result(timeout=3)
         job = service.get(job['request_id'])
         self.assertEqual(job['error']['code'], 'search_timeout')
         self.assertEqual(job['result']['answer']['status'], 'not_completed')
-        self.assertGreaterEqual(job['timing']['terminal_after_cleanup_seconds'], 2)
+        self.assertEqual(job['timing']['timeout_seconds'], 180)
+        self.assertGreaterEqual(job['timing']['terminal_after_cleanup_seconds'], 61)
         self.assertTrue(job['timing']['cleanup_confirmed'])
         self.assertEqual(service.health()['status'], 'ready')
         service.observe_delivery(job['request_id'], scope='http-asgi-body-sent')

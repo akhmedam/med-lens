@@ -5,11 +5,10 @@ from datetime import datetime,timezone
 import gc
 import json
 from pathlib import Path
-import resource
-import sys
 from time import perf_counter
 
 ROOT=Path(__file__).resolve().parents[1]
+from medlens.inference.memory import peak_rss_bytes
 from medlens.evaluation.formats import parse_queries
 from medlens.generation.context import digest
 from medlens.reranking.articles import MedCPTRanker
@@ -101,8 +100,7 @@ def main():
         raise
     finally:
         report['finished_at']=datetime.now(timezone.utc).isoformat()
-        peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        report['process_peak_rss_bytes']=peak if sys.platform=='darwin' else peak*1024
+        report["process_peak_rss_bytes"] = peak_rss_bytes()
         checkpoint()
     summary={key:value for key,value in report.items() if key!='per_query'}
     summary['local_report_sha256']=sha_file(args.output)

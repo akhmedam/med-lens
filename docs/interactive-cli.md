@@ -21,7 +21,7 @@ The interface is Russian; supported questions are English biomedical research
 questions. Language and topic are not classified or translated. Source text and
 quotations remain in their original language. Each question searches PubMed
 anew and can reuse unchanged passage vectors. The shared application policy is
-`medlens-mvp-source-findings-v2`; exact quotations are selected by
+`medlens-mvp-source-findings-v3`. Exact quotations are selected by
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` in one bounded model call.
 
 ```text
@@ -96,8 +96,8 @@ resumption after abrupt termination is outside this MVP.
 
 For interactive input, the request budget begins before validation/admission
 after the question is entered; time spent typing is excluded. A one-shot request
-starts its clock at CLI invocation. The shared 60-second policy reserves
-55 seconds for work, three for terminating/reaping the request process group
+starts its clock at CLI invocation. The shared 180-second policy reserves
+175 seconds for work, three for terminating/reaping the request process group
 and two for delivery. The CLI records delivery after printing/flushing the
 terminal result. Slow terminal output still needs an observed full-request
 measurement; work-budget enforcement alone is not a latency pass.

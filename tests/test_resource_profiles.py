@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from medlens.resources import load_collection_profile
+from storage_helpers import directory_link
 
 
 class CollectionProfileTests(unittest.TestCase):
@@ -53,7 +54,7 @@ class CollectionProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.load()
         outside = self.root.parent/(self.root.name+'-outside')
-        (self.root/'data').symlink_to(outside)
+        directory_link(self.root/'data', outside)
         self.profile['collections'][0]['dataset'] = 'data/new/p1'
         with self.assertRaisesRegex(ValueError, 'escapes checkout'):
             self.load()

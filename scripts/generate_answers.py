@@ -6,8 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import resource
-import sys
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +13,7 @@ os.environ.setdefault("HF_HOME", str(ROOT / ".cache/huggingface"))
 os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
 
 from rescore_pilot import rescore
+from medlens.inference.memory import peak_rss_bytes
 from medlens.evaluation.formats import parse_queries
 from medlens.generation.context import canonical, digest, render_evidence, source_section
 from medlens.generation.answers import (PROMPT_VERSION, REVIEW_VERSION, check_context,
@@ -174,8 +173,7 @@ def main():
         raise
     finally:
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        report["process_peak_rss_bytes"] = peak if sys.platform == "darwin" else peak * 1024
+        report["process_peak_rss_bytes"] = peak_rss_bytes()
         checkpoint()
     summary = {k: v for k, v in report.items() if k != "per_case"}
     summary["local_report_sha256"] = hashlib.sha256(args.output.read_bytes()).hexdigest()

@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from medlens.generation.context import build_context, digest, render_evidence
 from medlens.generation.request_contexts import load_request_contexts, verify_context_sources
 from test_evidence_context import CharacterTokenizer, fixtures
+from storage_helpers import directory_link
 
 
 def source_fixture():
@@ -48,7 +50,11 @@ class RequestContextTests(unittest.TestCase):
         request = root/'requests/p01/run.json'
         request.parent.mkdir(parents=True, exist_ok=True)
         request.write_text(json.dumps(run))
-        if escape:
+        if escape and os.name == 'nt':
+            outside = root/'outside'
+            request.parent.rename(outside)
+            directory_link(request.parent, outside)
+        elif escape:
             outside = root/'outside.json'
             outside.write_bytes(request.read_bytes()); request.unlink(); request.symlink_to(outside)
         query = root/'benchmarks/pilot-v1/queries.jsonl'

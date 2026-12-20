@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 from threading import Event, RLock, Thread
@@ -29,12 +30,14 @@ YES_NO = {'yes', 'no', 'unknown'}
 CORE_FACETS = ('population_system', 'intervention_comparison', 'outcome_target')
 SUPPORT_FACETS = ('factual_support', 'qualifiers_preserved')
 CARD_FACETS = (*CORE_FACETS, *SUPPORT_FACETS)
+WALL_LIMIT = legacy.constants(Path(__file__).resolve().parents[1] / 'src/medlens/mvp.py',
+                              {'REQUEST_TIMEOUT_SECONDS'})['REQUEST_TIMEOUT_SECONDS']
 POLICY = {'selected_path': 'actual-cli-subprocess', 'limit': 100, 'top_k': 10,
     'generate': True, 'answer_style': 'source-findings', 'pubmed_query': None,
     'order': 'unchanged-plan-order', 'attempts_per_case': 1,
-    'harness_retries': False, 'outer_watchdog_seconds': 90,
+    'harness_retries': False, 'outer_watchdog_seconds': WALL_LIMIT + 30,
     'outer_cleanup_seconds': 5,
-    'wall_limit_seconds': 60, 'useful_fraction_min': 0.5,
+    'wall_limit_seconds': WALL_LIMIT, 'useful_fraction_min': 0.5,
     'false_abstention_fraction_max': 0.5,
     'reference_origin': 'assistant; never independent human annotation',
     'cache_policy': 'existing immutable passage cache; record actual cache observations',
@@ -74,7 +77,7 @@ def source_hashes(root):
         root / 'scripts/prepare_mlx.py', root / 'scripts/prepare_mlx_4b.py']
     paths += sorted(root.glob('requirements*.lock'))
     paths += sorted((root / 'configs').rglob('*.json'))
-    return {str(path.relative_to(root)): legacy.file_sha(path) for path in paths}
+    return {path.relative_to(root).as_posix(): legacy.file_sha(path) for path in paths}
 
 
 def application_policy(root):
@@ -82,6 +85,8 @@ def application_policy(root):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     value = module.policy_snapshot()
+    require(value['request_deadline']['seconds'] == POLICY['wall_limit_seconds'],
+            'Application and confirmation time limits differ')
     require((value['source']['candidate_limit']['default'], value['retrieval']['top_k']['default'],
         value['answer']['style'], value['answer']['model_profile'], value['answer']['engine']) ==
         (100, 10, 'source-findings', '4b', 'mlx'), 'Actual selected application policy differs')
@@ -111,7 +116,8 @@ def freeze(root, output):
         'prefreeze_exposure': 'Operator must declare prior exposure separately; a hash is not proof of blindness.',
         'acceptance': {'useful': 'explicit actual-output review yes / all 20 >= .5',
             'false_abstention': 'unnecessary semantic abstentions / reconfirmed answerable yes <= .5; A=0 not established',
-            'wall': 'every full CLI subprocess start-to-final-stdout-and-process-exit <=60 seconds',
+            'wall': ('every full CLI subprocess start-to-final-stdout-and-process-exit '
+                     f"<={POLICY['wall_limit_seconds']:g} seconds"),
             'critical_scope_errors': 'zero confirmed; unknown can block establishment',
             'source_integrity': 'all source/public projection audits pass',
             'native_cleanup': 'confirmed process reaping and owned process group absence',
@@ -140,8 +146,25 @@ def verify_manifest(root, output, *, assets=False):
 def journal(output, event):
     """Append with exclusive creation on first write and durable flush each event."""
     path = output / 'journal.jsonl'
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    flags = os.O_WRONLY | os.O_APPEND
+    expected = None
+    if os.name == 'nt':
+        # Windows has no O_NOFOLLOW. Only append after matching a regular
+        # non-reparse file to the opened handle. Never truncate on open.
+        flags |= os.O_BINARY
+        try:
+            fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            expected = path.lstat()
+            require(stat.S_ISREG(expected.st_mode)
+                and not expected.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                'Unsafe journal path')
+            fd = os.open(path, flags)
+    else:
+        fd = os.open(path, flags | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'ab') as stream:
+        if expected is not None:
+            require(os.path.samestat(expected, os.fstat(fd)), 'Journal identity changed')
         stream.write(legacy.canonical({'at': legacy.now(), **event}) + b'\n')
         stream.flush()
         os.fsync(stream.fileno())
@@ -211,7 +234,7 @@ class OwnedProcessTree:
 
     def _capture(self, process, *, parent):
         created, pid = process.create_time(), process.pid
-        pgid, sid = os.getpgid(pid), os.getsid(pid)
+        pgid, sid = (os.getpgid(pid), os.getsid(pid)) if os.name == 'posix' else (None, None)
         previous = self.members.get(pid)
         if previous and previous['created_at'] != created:
             raise ValueError('Observed PID was reused')
@@ -219,7 +242,7 @@ class OwnedProcessTree:
             'parent_observed_pid': parent, 'process_group': pgid, 'session': sid}
         # Only a verified new session can be group-signalled. A descendant in an
         # existing/foreign group can still be signalled individually by birth ID.
-        if pid == pgid == sid and pgid > 1 and pgid != os.getpgrp():
+        if os.name == 'posix' and pid == pgid == sid and pgid > 1 and pgid != os.getpgrp():
             self.groups.setdefault(pgid, {'leader_pid': pid, 'leader_created_at': created, 'session': sid})
 
     def _current(self, member):
@@ -376,7 +399,9 @@ class OwnedProcessTree:
         while time.monotonic() < term_deadline and not self.result()['confirmed_observed_tree_absent']:
             time.sleep(.01)
         if not self.result()['confirmed_observed_tree_absent']:
-            self.signal_owned(signal.SIGKILL, include_cli=False)
+            # psutil maps SIGTERM to TerminateProcess on Windows. The outer
+            # observer can address only descendants with a verified birth time.
+            self.signal_owned(signal.SIGTERM if os.name == 'nt' else signal.SIGKILL, include_cli=False)
             reap_grace = min(time.monotonic() + .15, deadline)
             while time.monotonic() < reap_grace:
                 result = self.result()
@@ -388,7 +413,7 @@ class OwnedProcessTree:
             while time.monotonic() < cli_grace and not self.result()['confirmed_observed_tree_absent']:
                 time.sleep(.01)
         if not self.result()['confirmed_observed_tree_absent']:
-            self.signal_owned(signal.SIGKILL)
+            self.signal_owned(signal.SIGTERM if os.name == 'nt' else signal.SIGKILL)
         while time.monotonic() < deadline and not self.result()['confirmed_observed_tree_absent']:
             time.sleep(.01)
         result = self.result()
@@ -411,7 +436,7 @@ def execute_cli(root, directory, case, *, runner=None, sampler=None):
     delivered = True
     with sampler() as memory:
         process = (runner or subprocess.Popen)(command, cwd=root, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name == 'posix')
         with OwnedProcessTree(process) as owned:
             try:
                 stdout, stderr = process.communicate(timeout=POLICY['outer_watchdog_seconds'])
@@ -454,7 +479,7 @@ def execute_cli(root, directory, case, *, runner=None, sampler=None):
     result = {'query_id': case['query_id'], 'question_sha256': legacy.digest(case['question']),
         'request_id': (job or {}).get('request_id'), 'job_status': (job or {}).get('status'),
         'answer_status': answer.get('status'), 'error': error, 'returncode': process.returncode,
-        'full_wall_seconds': elapsed, 'wall_pass': elapsed <= 60 and not outer_forced,
+        'full_wall_seconds': elapsed, 'wall_pass': elapsed <= POLICY['wall_limit_seconds'] and not outer_forced,
         'wall_scope': 'before CLI process creation including startup, validation and admission through full stdout/stderr receipt and process exit after service/native cleanup',
         'harness_post_request_audit_included': False, 'stdout_delivery_matches_terminal_public_result': delivery,
         'harness_process_observation_included': True,
