@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import tempfile
 
+from medlens.storage import is_link, publish_bytes
+
 ROOT = Path(__file__).resolve().parents[1]
 os.environ['HF_HOME'] = str(ROOT/'.cache/huggingface')
 os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
@@ -41,19 +43,8 @@ def inspect_files(root, spec):
     return missing
 
 
-def publish_bytes(path, body):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix='.'+path.name+'.', suffix='.tmp')
-    try:
-        with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(body); stream.flush(); os.fsync(stream.fileno())
-        os.link(name, path)  # Atomic publication; refuses an existing destination.
-    finally:
-        Path(name).unlink(missing_ok=True)
-
-
 def save_metadata(path, value):
-    if path.is_symlink(): raise ValueError('Metadata symlink conflict')
+    if is_link(path): raise ValueError('Metadata symlink conflict')
     if path.exists():
         if json.loads(path.read_bytes()) != value:
             raise ValueError('Asset metadata conflict: '+str(path))

@@ -39,7 +39,7 @@ class FinalValidationTests(unittest.TestCase):
             'ANSWER_POLICY': 'v2', 'SELECTION_CAP': 512, 'MAX_FINDINGS': 3,
             'MAX_QUOTE_CHARS': 532, 'MAX_QUOTES_PER_FINDING': 3}
         def opaque_hash(path):
-            name = str(Path(path).relative_to(self.root))
+            name = Path(path).relative_to(self.root).as_posix()
             return {validation.QUERIES: validation.QUERY_SHA256,
                 validation.PLAN: validation.PLAN_SHA256, **validation.SELECTOR_PINS}[name]
         def pinned_constants(path, names):

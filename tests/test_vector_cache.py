@@ -4,10 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from medlens.retrieval.vector_cache import VectorCache,CacheError
+from medlens import storage
+from storage_helpers import directory_link
 
 
 class VectorCacheTests(unittest.TestCase):
@@ -46,9 +49,35 @@ class VectorCacheTests(unittest.TestCase):
         self.assertEqual(len(list((self.root/'cache').rglob('*.bin'))),1)
         self.assertEqual(list((self.root/'cache').rglob('*.tmp')),[])
 
+    def test_interruption_before_publication_leaves_a_miss_and_allows_retry(self):
+        for operation in ('os.fsync', 'publish_new'):
+            with self.subTest(operation=operation):
+                with patch('medlens.storage.' + operation, side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.cache.put(self.ids, self.vector)
+                self.assertIsNone(self.cache.get(self.ids))
+                self.assertEqual(list(self.root.rglob('*.tmp')), [])
+        self.assertEqual(self.cache.put(self.ids, self.vector), (True, 0.0))
+        np.testing.assert_array_equal(self.cache.get(self.ids), self.vector)
+
+    def test_conflicting_writer_cannot_replace_the_winner(self):
+        publish = storage.publish_new
+        other = np.roll(self.vector, 1)
+
+        def lose_race(temporary, path):
+            with patch.object(storage, 'publish_new', publish):
+                self.cache.put(self.ids, other)
+            publish(temporary, path)
+
+        with patch.object(storage, 'publish_new', lose_race):
+            with self.assertRaisesRegex(CacheError, 'Conflicting'):
+                self.cache.put(self.ids, self.vector)
+        np.testing.assert_array_equal(self.cache.get(self.ids), other)
+        self.assertEqual(list(self.root.rglob('*.tmp')), [])
+
     def test_symlink_prefix_and_invalid_inputs_fail_without_writes(self):
         outside=self.root/'outside';outside.mkdir();key=self.cache.key(self.ids)
-        (self.root/'cache'/key[:2]).symlink_to(outside)
+        directory_link(self.root/'cache'/key[:2], outside)
         with self.assertRaises(CacheError):self.cache.put(self.ids,self.vector)
         self.assertEqual(list(outside.iterdir()),[])
         for ids in ([101,True,102],[101,40000,102],[1000,102]):

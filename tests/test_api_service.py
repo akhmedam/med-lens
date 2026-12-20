@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import tempfile
 from threading import Event, Thread
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from medlens.api_contract import SearchRequest
 from medlens.mvp import POLICY_ID, policy_snapshot
 from medlens.api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
+from storage_helpers import directory_link
 
 
 def complete(request, answer_status="insufficient_evidence"):
@@ -251,7 +253,7 @@ class JobServiceTests(unittest.TestCase):
         fake_id = "f" * 32
         (outside / "job.json").write_text(json.dumps({"schema_version": 1,
             "request_id": fake_id, "status": "succeeded", "secret": "outside"}))
-        (service.storage_root / fake_id).symlink_to(outside, target_is_directory=True)
+        directory_link(service.storage_root / fake_id, outside)
         with self.assertRaises(UnknownRequest):service.get(fake_id)
         with self.assertRaises(UnknownRequest):service.report_path(fake_id)
         job = service.submit(self.request)
@@ -261,7 +263,12 @@ class JobServiceTests(unittest.TestCase):
         run.mkdir()
         secret = outside / "secret.html"
         secret.write_text("outside")
-        (run / "report.html").symlink_to(secret)
+        if os.name == 'nt':
+            run.rmdir()
+            secret.rename(outside / "report.html")
+            directory_link(run, outside)
+        else:
+            (run / "report.html").symlink_to(secret)
         with self.assertRaises(FileNotFoundError):service.report_path(job["request_id"])
 
     def test_completed_payload_history_is_read_from_disk_without_memory_growth(self):

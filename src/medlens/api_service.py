@@ -21,6 +21,7 @@ from uuid import uuid4
 from .api_contract import SearchRequest, public_report
 from .mvp import policy_snapshot
 from .request_deadline import RequestBudget
+from .storage import is_link
 
 
 class UnknownRequest(LookupError):
@@ -128,7 +129,7 @@ class JobService:
         if type(request_id) is not str or _REQUEST_ID.fullmatch(request_id) is None:
             raise UnknownRequest("Unknown request.")
         directory = self.storage_root / request_id
-        if directory.is_symlink():
+        if is_link(directory):
             raise UnknownRequest("Unknown request.")
         return directory
 
@@ -272,7 +273,7 @@ class JobService:
             if request_id in self._jobs:
                 return deepcopy(self._jobs[request_id])
             path = directory / "job.json"
-            if path.is_symlink() or not path.is_file():
+            if is_link(path) or not path.is_file():
                 raise UnknownRequest("Unknown request.")
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
@@ -299,7 +300,7 @@ class JobService:
                 return
             if submitted_at is None:
                 path = self._directory(request_id) / "submission-clock.json"
-                if path.is_symlink():
+                if is_link(path):
                     return
                 clock = json.loads(path.read_text(encoding="utf-8"))
                 if clock.get("instance_id") != self._instance_id:
@@ -317,7 +318,7 @@ class JobService:
         directory = self._directory(request_id)
         run = directory / "run"
         path = run / "report.html"
-        if run.is_symlink() or not run.is_dir() or path.is_symlink() or not path.is_file():
+        if is_link(run) or not run.is_dir() or is_link(path) or not path.is_file():
             raise FileNotFoundError("Report is not available.")
         return path
 

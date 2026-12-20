@@ -2,12 +2,12 @@
 
 import io
 import json
-import os
 from pathlib import Path
 from time import perf_counter
-import tempfile
 
 import numpy as np
+
+from medlens.storage import is_link, publish_bytes
 
 from . import embeddings
 from .embeddings import DIMENSION, EmbeddingError, validate_vectors
@@ -21,7 +21,7 @@ class CacheError(ValueError):
 class VectorCache:
     def __init__(self, root, encoder_info, tokenizer_info):
         self.root = Path(root)
-        if self.root.is_symlink(): raise CacheError('Cache root must not be a symlink')
+        if is_link(self.root): raise CacheError('Cache root must not be a link')
         self.root.mkdir(parents=True, exist_ok=True)
         self.policy = {'schema_version': 1, 'encoder': encoder_info, 'tokenizer': tokenizer_info,
             'encoding_implementation_sha256': _sha(Path(embeddings.__file__).read_bytes()),
@@ -37,12 +37,12 @@ class VectorCache:
     def _path(self, ids):
         key = self.key(ids)
         folder = self.root/key[:2]
-        if folder.is_symlink(): raise CacheError('Cache prefix must not be a symlink')
+        if is_link(self.root) or is_link(folder): raise CacheError('Cache path must not be a link')
         return key, folder/(key+'.bin')
 
     def get(self, ids):
         key,path = self._path(ids)
-        if path.is_symlink(): raise CacheError('Cache entry must not be a symlink')
+        if is_link(path): raise CacheError('Cache entry must not be a link')
         if not path.exists(): return None
         try:
             if not path.is_file() or path.stat().st_size > 8192: raise CacheError('Invalid cache file')
@@ -61,26 +61,31 @@ class VectorCache:
             if isinstance(exc,CacheError): raise
             raise CacheError('Corrupt cache entry') from exc
 
+    @staticmethod
+    def _compare(existing, vector):
+        difference = float(np.max(np.abs(existing - vector)))
+        if difference > 1e-5:
+            raise CacheError('Conflicting vectors for the same input/policy')
+        return False, difference
+
     def put(self, ids, vector):
         vector = np.asarray(vector)
         validate_vectors(vector[None,:],1)
         existing = self.get(ids)
         if existing is not None:
-            difference = float(np.max(np.abs(existing-vector)))
-            if difference > 1e-5: raise CacheError('Conflicting vectors for the same input/policy')
-            return False,difference
-        key,path = self._path(ids);path.parent.mkdir(parents=True,exist_ok=True)
+            return self._compare(existing, vector)
+        key, path = self._path(ids)
         body = vector.astype('<f4',copy=False).tobytes()
         meta = {'schema_version':1,'key':key,'policy_sha256':self.policy_sha256,
             'input_sha256':_sha(_json(ids)),'vector_sha256':_sha(body)}
-        fd,name = tempfile.mkstemp(dir=path.parent,prefix='.'+key,suffix='.tmp')
         try:
-            with os.fdopen(fd,'wb') as f:f.write(_json(meta)+b'\n'+body);f.flush();os.fsync(f.fileno())
-            try:os.link(name,path)
-            except FileExistsError:
-                # Another writer won publication: check its complete immutable entry.
-                return self.put(ids,vector)
-        finally:Path(name).unlink(missing_ok=True)
+            publish_bytes(path, _json(meta) + b'\n' + body)
+        except FileExistsError:
+            # Another writer won publication. Verify its complete immutable entry.
+            existing = self.get(ids)
+            if existing is None:
+                raise CacheError('Published cache entry disappeared')
+            return self._compare(existing, vector)
         return True,0.0
 
 
@@ -140,10 +145,9 @@ def build_cached_embeddings(windows_dir, cache, encoder_factory, output):
         'row_count':len(rows),'encoding_implementation_sha256':cache.policy['encoding_implementation_sha256'],
         'cache_policy_sha256':cache.policy_sha256,'measurements':measurements}
     output.mkdir(parents=True,exist_ok=False)
-    for name,payload in [('vectors.npy',body),('rows.jsonl',mapping),('windows-manifest.json',source_bytes),
-                         ('manifest.json',_json(manifest)+b'\n')]:
+    for name,payload in [('vectors.npy',body),('rows.jsonl',mapping),('windows-manifest.json',source_bytes)]:
         (output/name).write_bytes(payload)
     measurements['artifact_write_seconds'] = perf_counter()-tick
     # Publish final measurements after payloads; artifact identity excludes timings.
-    (output/'manifest.json').write_bytes(_json(manifest)+b'\n')
+    publish_bytes(output / 'manifest.json', _json(manifest) + b'\n')
     return manifest

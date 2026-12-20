@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from storage_helpers import directory_link
 
 
 def script(name):
@@ -87,7 +88,7 @@ class RecoveryToolTests(unittest.TestCase):
             (folder/'plan.json').write_text(json.dumps({'candidate_limit': 30,
                 'queries': [{'query_id': 'p1', 'pubmed_query': 'synthetic'}]}))
             (root/'data/snapshots').mkdir(parents=True)
-            (root/'data/snapshots/new').symlink_to(root/'data/snapshots/pilot-v1')
+            directory_link(root/'data/snapshots/new', root/'data/snapshots/pilot-v1')
             with (patch.object(tool, 'ROOT', root), patch.object(tool, 'load_tokenizer', return_value=(None, {})),
                   patch.object(tool, 'download_snapshot') as download):
                 with self.assertRaisesRegex(ValueError, 'symlinks'):

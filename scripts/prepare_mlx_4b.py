@@ -17,6 +17,7 @@ from urllib.request import urlopen
 
 from medlens.inference.profiles import (canonical, get_profile, sha_file, strict_json,
     tokenizer_manifest, verify_tokenizer)
+from medlens.storage import is_link, publish_new
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,7 +61,7 @@ def verify_file(path, identity):
 def ensure_source(directory, files, model_id, revision, *, download=False):
     """Verify existing files first; download only absent pinned public files."""
     directory = Path(directory)
-    if directory.is_symlink(): raise ValueError('Asset source directory cannot be a symlink')
+    if is_link(directory): raise ValueError('Asset source directory cannot be a link')
     missing = []
     for name, identity in files.items():
         path = directory/name
@@ -84,7 +85,7 @@ def ensure_source(directory, files, model_id, revision, *, download=False):
                     target.write(block)
                 target.flush(); os.fsync(target.fileno())
             verify_file(temporary, identity)
-            os.link(temporary, directory/name)  # Atomic no-overwrite file publication.
+            publish_new(temporary, directory/name)
         finally:
             temporary.unlink(missing_ok=True)
     for name, identity in files.items(): verify_file(directory/name, identity)

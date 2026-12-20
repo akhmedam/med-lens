@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from medlens import api_backend
+from storage_helpers import directory_link
 
 
 @dataclass(frozen=True)
@@ -159,7 +160,7 @@ class BackendTests(unittest.TestCase):
         sentinel = output / "user-data.txt"
         sentinel.write_text("preserved")
         link = self.root / "dangling"
-        link.symlink_to(self.root / "missing-target", target_is_directory=True)
+        directory_link(link, self.root / "missing-target")
         with patch.object(api_backend, "_load_pipeline") as load:
             runner = api_backend.make_inline_runner(self.root, self.cache)
             for path in (output, link):
@@ -167,7 +168,7 @@ class BackendTests(unittest.TestCase):
                     runner(Request(), path)
         load.assert_not_called()
         self.assertEqual(sentinel.read_text(), "preserved")
-        self.assertTrue(link.is_symlink())
+        self.assertTrue(os.path.lexists(link))
 
     def test_missing_setup_assets_return_private_failed_artifacts_without_native_load(self):
         self.deps.local_encoder_policy.side_effect = FileNotFoundError("fixture missing BGE manifest")

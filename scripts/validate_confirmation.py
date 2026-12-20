@@ -76,7 +76,7 @@ def source_hashes(root):
         root / 'scripts/prepare_mlx.py', root / 'scripts/prepare_mlx_4b.py']
     paths += sorted(root.glob('requirements*.lock'))
     paths += sorted((root / 'configs').rglob('*.json'))
-    return {str(path.relative_to(root)): legacy.file_sha(path) for path in paths}
+    return {path.relative_to(root).as_posix(): legacy.file_sha(path) for path in paths}
 
 
 def application_policy(root):

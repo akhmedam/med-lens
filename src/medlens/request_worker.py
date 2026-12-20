@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from .request_deadline import RequestBudget
+from .storage import is_link
 
 WORKER_PROTOCOL = 1
 _REPORT_STAGES = frozenset({"setup", "query-validation", "pubmed-download", "parsing",
@@ -49,7 +50,7 @@ def _atomic_json(path, value):
 
 
 def _read_json(path):
-    if path.is_symlink() or path.stat().st_size > MAX_REPORT_BYTES:
+    if is_link(path) or path.stat().st_size > MAX_REPORT_BYTES:
         raise ValueError("Invalid request-worker artifact")
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -164,7 +165,7 @@ class IsolatedRunner:
 
     def run_with_budget(self, request, output, progress, budget, *, cancel_event=None):
         output = Path(output)
-        if output.exists() or output.is_symlink():
+        if output.exists() or is_link(output):
             raise FileExistsError("Choose a fresh output directory")
         directory = output.parent
         directory.mkdir(parents=True, exist_ok=True)
@@ -172,7 +173,7 @@ class IsolatedRunner:
         result_path = directory / "worker-result.json"
         progress_path = directory / "worker-progress.json"
         for path in (payload, result_path, progress_path):
-            if path.exists() or path.is_symlink():
+            if path.exists() or is_link(path):
                 raise FileExistsError("Choose fresh request-worker artifacts")
         nonce = secrets.token_hex(24)
         _atomic_json(payload, {"protocol": WORKER_PROTOCOL, "nonce": nonce,
@@ -268,7 +269,7 @@ class IsolatedRunner:
         # This separate supervisor result never overwrites an interrupted live
         # checkpoint. Native cleanup evidence remains durable on every outcome.
         _atomic_json(directory / "worker-outcome.json", report)
-        if output.is_dir() and not output.is_symlink():
+        if output.is_dir() and not is_link(output):
             # A successful live report also receives the independent cleanup proof.
             # Timeout keeps its partial run.json intact for diagnosis.
             if not timed_out and not cancelled and (output / "run.json").is_file():

@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .mvp import ANSWER_MODEL, INFERENCE_ENGINE, EMBEDDING_DEVICE
+from .storage import is_link
 
 
 def _load_pipeline():
@@ -74,7 +75,7 @@ def make_inline_runner(root, cache_root):
         nonlocal client
         output = Path(output)
         # A service bug or reused path must not overwrite an earlier job or link.
-        if output.exists() or output.is_symlink():
+        if output.exists() or is_link(output):
             raise FileExistsError("Choose a fresh output directory")
         started_at = datetime.now(timezone.utc).isoformat()
         try:

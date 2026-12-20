@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -282,7 +283,9 @@ class ConfirmationAnnotationTests(unittest.TestCase):
         receipt = freeze_export(packet, original, self.root / 'reference')
         self.assertEqual((self.root / 'reference/original-human-export.json').read_bytes(), body)
         self.assertEqual(original.read_bytes(), body)
-        self.assertEqual((self.root / 'reference/original-human-export.json').stat().st_mode & 0o777, 0o400)
+        # Windows exposes the read-only attribute, without POSIX owner/group bits.
+        mode = (self.root / 'reference/original-human-export.json').stat().st_mode
+        self.assertEqual(mode & 0o777, 0o444 if os.name == 'nt' else 0o400)
         self.assertFalse(receipt['quality_scores_computed'])
         self.assertFalse(receipt['human_labels_rewritten'])
         self.assertEqual(set(receipt['coverage']['queries']), {'total','completed','pending'})
