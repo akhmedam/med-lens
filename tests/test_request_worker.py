@@ -159,7 +159,10 @@ class RequestWorkerTests(unittest.TestCase):
     def test_windows_job_cleans_surviving_child_after_successful_parent_exit(self):
         self.mode({'leave_child': True})
         output = self.root / 'left-child' / 'run'
-        report = self.runner().run_with_budget(self.request, output, None, self.budget())
+        # A Windows venv launcher can reap the leftover child itself on exit.
+        # Use the interpreter directly to exercise the supervisor's forced path.
+        with patch.object(sys, 'executable', sys._base_executable):
+            report = self.runner().run_with_budget(self.request, output, None, self.budget())
         self.assertEqual(report['status'], 'complete')
         cleanup = report['native_worker_cleanup']
         self.assertEqual(cleanup['ownership'], 'windows-job')

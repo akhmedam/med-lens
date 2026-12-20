@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
+import psutil
+
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import validate_confirmation as tool
@@ -345,6 +347,16 @@ class ProspectiveConfirmationTests(unittest.TestCase):
         self.assertIn('<=180 seconds', manifest['acceptance']['wall'])
         self.assertGreater(manifest['policy']['outer_watchdog_seconds'], 180)
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows handle identity on append')
+    def test_journal_identity_change_refuses_append(self):
+        tool.journal(self.root, {'event': 'first'})
+        path = self.root / 'journal.jsonl'
+        before = path.read_bytes()
+        with patch.object(os.path, 'samestat', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'Journal identity changed'):
+                tool.journal(self.root, {'event': 'second'})
+        self.assertEqual(path.read_bytes(), before)
+
     def test_watchdog_grace_does_not_extend_the_request_limit(self):
         case = {'query_id': 'fictional', 'question': 'A fictional question?'}
         runner = MagicMock()
@@ -470,7 +482,7 @@ class ProspectiveConfirmationTests(unittest.TestCase):
                 "    child.wait(timeout=1)\n"
                 "    raise SystemExit(0)\n"
                 "signal.signal(signal.SIGTERM,stop)\n")
-            + "pathlib.Path(sys.argv[1]).write_text(json.dumps({'request':os.getpid(),'native':child.pid if child else None,'pgid':os.getpgrp(),'sid':os.getsid(0)}))\n"
+            + "pathlib.Path(sys.argv[1]).write_text(json.dumps({'request':os.getpid(),'native':child.pid if child else None,'pgid':os.getpgrp() if os.name=='posix' else None,'sid':os.getsid(0) if os.name=='posix' else None}))\n"
               'time.sleep(30)\n')
         cli_script = self.root / ('cli-' + str(ignore_term) + '.py')
         identity_path = self.root / ('identity-' + str(ignore_term) + '.json')
@@ -489,12 +501,13 @@ class ProspectiveConfirmationTests(unittest.TestCase):
         script, identity_path = self.process_fixture()
         def launch(command, **options):
             return subprocess.Popen([sys.executable, str(script)], **options)
-        policy = {**tool.POLICY, 'outer_watchdog_seconds': .3, 'outer_cleanup_seconds': 2}
+        policy = {**tool.POLICY, 'outer_watchdog_seconds': .8 if os.name == 'nt' else .3, 'outer_cleanup_seconds': 2}
         with patch.object(tool, 'POLICY', policy), patch.object(tool, 'application_policy', return_value={}):
             record = tool.execute_cli(self.root, self.root / 'case',
                 {'query_id': 'fictional-watchdog', 'question': 'Fictional question only.'}, runner=launch)
         identities = json.loads(identity_path.read_text())
-        self.assertNotEqual(identities['pgid'], os.getpgrp())
+        if os.name == 'posix':
+            self.assertNotEqual(identities['pgid'], os.getpgrp())
         self.assertEqual(identities['pgid'], identities['sid'])
         self.assertTrue(record['watchdog_forced_kill'])
         self.assertTrue(record['outer_forced_cleanup'])
@@ -505,13 +518,18 @@ class ProspectiveConfirmationTests(unittest.TestCase):
         self.assertTrue(cleanup['cli_reaped'])
         self.assertEqual(cleanup['remaining_process_groups'], [])
         self.assertEqual(cleanup['survivors'], [])
-        signalled = {row.get('process_group') for row in cleanup['signals']}
-        self.assertIn(identities['pgid'], signalled)
-        self.assertNotIn(os.getpgrp(), signalled)
+        if os.name == 'posix':
+            signalled = {row.get('process_group') for row in cleanup['signals']}
+            self.assertIn(identities['pgid'], signalled)
+            self.assertNotIn(os.getpgrp(), signalled)
+        else:
+            signalled = {row['pid'] for row in cleanup['signals']}
+            self.assertIn(identities['request'], signalled)
+            self.assertIn(identities['native'], signalled)
+            self.assertNotIn(os.getpid(), signalled)
         self.assertFalse(cleanup['unobserved_descendant_absence_established'])
         for pid in (identities['request'], identities['native']):
-            with self.assertRaises(ProcessLookupError):
-                os.kill(pid, 0)
+            self.assertFalse(psutil.pid_exists(pid))
 
     def test_uncooperative_owned_session_gets_kill_then_cli_is_reaped(self):
         script, identity_path = self.process_fixture(ignore_term=True)
@@ -528,8 +546,12 @@ class ProspectiveConfirmationTests(unittest.TestCase):
                 cleanup = tree.cleanup(seconds=2)
                 process.communicate(timeout=1)
                 self.assertTrue(cleanup['confirmed_observed_tree_absent'], cleanup)
-                self.assertTrue(any(row.get('process_group') == identity['pgid'] and
-                    row['signal'] == signal.SIGKILL for row in cleanup['signals']))
+                if os.name == 'posix':
+                    self.assertTrue(any(row.get('process_group') == identity['pgid'] and
+                        row['signal'] == signal.SIGKILL for row in cleanup['signals']))
+                else:
+                    self.assertTrue(any(row.get('pid') == identity['request'] and
+                        row['signal'] == signal.SIGTERM for row in cleanup['signals']))
                 self.assertTrue(cleanup['cli_reaped'])
             finally:
                 if process.poll() is None:
@@ -545,10 +567,14 @@ class ProspectiveConfirmationTests(unittest.TestCase):
                 original = tree.members[process.pid]['created_at']
                 with tree.lock:
                     tree.members[process.pid]['created_at'] = original + 1
-                with patch.object(tool.os, 'killpg') as killpg:
+                with patch.object(tool.os, 'killpg', create=True) as killpg:
                     tree.signal_owned(signal.SIGTERM)
                     killpg.assert_not_called()
-                self.assertEqual(tree._group_members(os.getpgrp()), [])
+                if os.name == 'posix':
+                    self.assertEqual(tree._group_members(os.getpgrp()), [])
+                else:
+                    self.assertEqual(tree.groups, {})
+                    self.assertEqual(tree.signals, [])
                 self.assertIsNone(process.poll())
             finally:
                 with tree.lock:

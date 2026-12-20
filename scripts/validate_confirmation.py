@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 from threading import Event, RLock, Thread
@@ -145,8 +146,25 @@ def verify_manifest(root, output, *, assets=False):
 def journal(output, event):
     """Append with exclusive creation on first write and durable flush each event."""
     path = output / 'journal.jsonl'
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    flags = os.O_WRONLY | os.O_APPEND
+    expected = None
+    if os.name == 'nt':
+        # Windows has no O_NOFOLLOW. Only append after matching a regular
+        # non-reparse file to the opened handle. Never truncate on open.
+        flags |= os.O_BINARY
+        try:
+            fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            expected = path.lstat()
+            require(stat.S_ISREG(expected.st_mode)
+                and not expected.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                'Unsafe journal path')
+            fd = os.open(path, flags)
+    else:
+        fd = os.open(path, flags | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'ab') as stream:
+        if expected is not None:
+            require(os.path.samestat(expected, os.fstat(fd)), 'Journal identity changed')
         stream.write(legacy.canonical({'at': legacy.now(), **event}) + b'\n')
         stream.flush()
         os.fsync(stream.fileno())
@@ -216,7 +234,7 @@ class OwnedProcessTree:
 
     def _capture(self, process, *, parent):
         created, pid = process.create_time(), process.pid
-        pgid, sid = os.getpgid(pid), os.getsid(pid)
+        pgid, sid = (os.getpgid(pid), os.getsid(pid)) if os.name == 'posix' else (None, None)
         previous = self.members.get(pid)
         if previous and previous['created_at'] != created:
             raise ValueError('Observed PID was reused')
@@ -224,7 +242,7 @@ class OwnedProcessTree:
             'parent_observed_pid': parent, 'process_group': pgid, 'session': sid}
         # Only a verified new session can be group-signalled. A descendant in an
         # existing/foreign group can still be signalled individually by birth ID.
-        if pid == pgid == sid and pgid > 1 and pgid != os.getpgrp():
+        if os.name == 'posix' and pid == pgid == sid and pgid > 1 and pgid != os.getpgrp():
             self.groups.setdefault(pgid, {'leader_pid': pid, 'leader_created_at': created, 'session': sid})
 
     def _current(self, member):
@@ -381,7 +399,9 @@ class OwnedProcessTree:
         while time.monotonic() < term_deadline and not self.result()['confirmed_observed_tree_absent']:
             time.sleep(.01)
         if not self.result()['confirmed_observed_tree_absent']:
-            self.signal_owned(signal.SIGKILL, include_cli=False)
+            # psutil maps SIGTERM to TerminateProcess on Windows. The outer
+            # observer can address only descendants with a verified birth time.
+            self.signal_owned(signal.SIGTERM if os.name == 'nt' else signal.SIGKILL, include_cli=False)
             reap_grace = min(time.monotonic() + .15, deadline)
             while time.monotonic() < reap_grace:
                 result = self.result()
@@ -393,7 +413,7 @@ class OwnedProcessTree:
             while time.monotonic() < cli_grace and not self.result()['confirmed_observed_tree_absent']:
                 time.sleep(.01)
         if not self.result()['confirmed_observed_tree_absent']:
-            self.signal_owned(signal.SIGKILL)
+            self.signal_owned(signal.SIGTERM if os.name == 'nt' else signal.SIGKILL)
         while time.monotonic() < deadline and not self.result()['confirmed_observed_tree_absent']:
             time.sleep(.01)
         result = self.result()
@@ -416,7 +436,7 @@ def execute_cli(root, directory, case, *, runner=None, sampler=None):
     delivered = True
     with sampler() as memory:
         process = (runner or subprocess.Popen)(command, cwd=root, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name == 'posix')
         with OwnedProcessTree(process) as owned:
             try:
                 stdout, stderr = process.communicate(timeout=POLICY['outer_watchdog_seconds'])

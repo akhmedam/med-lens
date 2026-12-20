@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from medlens.pubmed_query import plan_query
+from storage_helpers import directory_link
 
 
 def load_tool():
@@ -144,7 +145,7 @@ class ConfirmationSourcesTests(unittest.TestCase):
     def test_rejected_plan_and_output_paths_never_construct_runner_or_overwrite(self):
         marker = self.root / 'already-present'
         marker.mkdir(); (marker / 'keep').write_bytes(b'unchanged')
-        link = self.root / 'output-link'; link.symlink_to(marker, target_is_directory=True)
+        link = self.root / 'output-link'; directory_link(link, marker)
         outputs = [marker, link, self.cache / 'nested', self.root / 'outer']
         caches = [self.cache, self.cache, self.cache, self.root / 'outer' / 'nested']
         for output, cache in zip(outputs, caches):

@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
+import psutil
 
 from medlens.inference import mlx as runtime_module
 from medlens.inference.mlx import MlxRuntime, _digest
@@ -154,7 +155,7 @@ class MlxCleanupRaceTests(unittest.TestCase):
         process.poll.return_value = None
         process.wait.return_value = 0
         runtime = self.runtime_with_process(process)
-        with patch.object(runtime_module.os, 'killpg', side_effect=PermissionError('Darwin exit race')):
+        with patch.object(runtime_module.os, 'killpg', create=True, side_effect=PermissionError('Darwin exit race')):
             runtime._shutdown()
         process.wait.assert_any_call(timeout=.05)
         process.stdin.close.assert_called_once_with()
@@ -168,7 +169,7 @@ class MlxCleanupRaceTests(unittest.TestCase):
         process.poll.return_value = None
         process.wait.side_effect = subprocess.TimeoutExpired('fixture-native', .05)
         runtime = self.runtime_with_process(process)
-        with patch.object(runtime_module.os, 'killpg', side_effect=PermissionError('denied')):
+        with patch.object(runtime_module.os, 'killpg', create=True, side_effect=PermissionError('denied')):
             with self.assertRaises(PermissionError):
                 runtime._shutdown()
         process.stdin.close.assert_called_once_with()
@@ -180,7 +181,7 @@ class MlxCleanupRaceTests(unittest.TestCase):
         process.poll.return_value = None
         process.wait.side_effect = subprocess.TimeoutExpired('fixture-native', .05)
         runtime = self.runtime_with_process(process)
-        with patch.object(runtime_module.os, 'killpg', side_effect=PermissionError('denied')):
+        with patch.object(runtime_module.os, 'killpg', create=True, side_effect=PermissionError('denied')):
             with self.assertRaises(PermissionError):
                 runtime._shutdown()
             self.assertTrue(runtime._closed)
@@ -201,6 +202,7 @@ class MlxCleanupRaceTests(unittest.TestCase):
 
 
 class MlxProtocolTests(MlxFixture):
+    @unittest.skipUnless(os.name == "posix", "POSIX process group inheritance")
     def test_application_mlx_worker_inherits_owned_request_group_and_is_reaped(self):
         with patch.dict(os.environ, {"MEDLENS_REQUEST_PROCESS_GROUP": str(os.getpgrp()),
                 "MEDLENS_REQUEST_WORK_DEADLINE": str(time.monotonic() + 5)}):
@@ -214,13 +216,15 @@ class MlxProtocolTests(MlxFixture):
     def test_application_load_uses_remaining_request_budget(self):
         self.mode({"behavior": "load_timeout"})
         started = time.monotonic()
-        with patch.dict(os.environ, {"MEDLENS_REQUEST_PROCESS_GROUP": str(os.getpgrp()),
-                "MEDLENS_REQUEST_WORK_DEADLINE": str(started + .15)}):
+        environment = {"MEDLENS_REQUEST_WORK_DEADLINE": str(started + (.5 if os.name == 'nt' else .15))}
+        if os.name == 'posix':
+            environment["MEDLENS_REQUEST_PROCESS_GROUP"] = str(os.getpgrp())
+        with patch.dict(os.environ, environment):
             with self.assertRaises(TimeoutError):
                 self.runtime(load_timeout=180)
         self.assertLess(time.monotonic() - started, 2)
         pid = int((self.model / 'worker.pid').read_text())
-        with self.assertRaises(ProcessLookupError):os.kill(pid, 0)
+        self.assertFalse(psutil.pid_exists(pid))
 
     def test_model_profile_metadata_and_generation_cache_identity(self):
         runtime = self.runtime()
@@ -404,8 +408,7 @@ class MlxProtocolTests(MlxFixture):
                 with self.assertRaises((RuntimeError, TimeoutError)):
                     self.runtime(load_timeout=0.15)
                 pid = int((self.model / "worker.pid").read_text())
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(pid, 0)
+                self.assertFalse(psutil.pid_exists(pid))
 
 
 class ManifestTests(MlxFixture):

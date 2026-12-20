@@ -11,7 +11,7 @@ it does not replace a frozen confirmation record or establish clinical quality.
 | --- | --- |
 | Start | HTTP ingress before body validation; CLI before validation/admission, or invocation for a one-shot command |
 | Work | Up to 175 seconds from that start, including acquisition, preparation, model loading and inference |
-| Cleanup | Three seconds reserved for terminating/reaping the owned request process group |
+| Cleanup | Three seconds reserved for terminating and reaping the owned request tree |
 | Delivery | Two seconds reserved for terminal delivery, within the 180-second request target |
 
 Generation uses the time left after retrieval and model loading. For example,
@@ -19,16 +19,18 @@ if those stages take 40 seconds, up to 135 seconds remain for generation.
 The evaluation harness allows an extra 30 seconds to recover a stuck CLI
 process. A result delivered after 180 seconds still fails the timing check.
 
-The parent supervises a fresh Python worker and its process group for each
-accepted request. BGE and Qwen run sequentially inside that lifetime. The native
-MLX worker inherits the owned group, so a stalled child does not outlive the
-request deadline by keeping an independent model session alive. The supervisor
-uses the same clock across stages; a stage does not receive a fresh budget.
+The parent supervises a fresh Python worker for each accepted request. Every
+stage uses the same deadline. On POSIX, the worker starts a session and the
+native MLX subprocess inherits its process group. On Windows, the isolated
+interpreter joins a per-request Job Object before loading application code.
+The supervisor checks both direct process exit and zero active job members,
+including on a successful return. See [Windows checks](windows-worker.md).
 
 Admission remains reserved through cleanup. If termination/reaping cannot be
 confirmed, the service becomes unavailable rather than starting another job.
-Closing an HTTP connection does not cancel work. Ctrl+C drains the accepted job;
-the deadline remains active during shutdown. There is no manual cancel endpoint.
+An internal cancellation event can interrupt a runner and preserve its last
+checkpoint. Closing an HTTP connection does not cancel work. Ctrl+C drains the
+accepted job with the deadline active. There is no manual cancel endpoint.
 
 On timeout, job execution is `failed` with `search_timeout`, and the answer is
 `not_completed`. It is not a completed `insufficient_evidence` selection. An
@@ -43,7 +45,7 @@ within 180 seconds, or that every accepted candidate limit completed successfull
 
 ## Process memory and persistent artifacts
 
-Pipeline/model process memory is released with the request process group. The
+Pipeline/model process memory is released with the request tree. The
 parent retains admission/progress control and reads completed public jobs from
 disk. Immutable passage vectors remain reusable across requests; source snapshots,
 text versions, private checkpoints and worker cleanup evidence remain local.
