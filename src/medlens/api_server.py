@@ -3,9 +3,12 @@
 import argparse
 from pathlib import Path
 
+from .mvp import add_backend_arguments
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_backend_arguments(parser)
     parser.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2],
@@ -18,7 +21,8 @@ def main(argv=None):
     import uvicorn
     from .api import create_app
     try:
-        app = create_app(root=args.root, storage_root=args.storage_dir, cache_root=args.cache)
+        app = create_app(root=args.root, storage_root=args.storage_dir, cache_root=args.cache,
+            backend=args.backend, llama_dir=args.llama_dir, gpu=args.gpu_index)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     try:

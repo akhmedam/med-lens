@@ -159,7 +159,8 @@ class _RequestTimingMiddleware:
         await self.app(scope, receive, observed_send)
 
 
-def create_app(service=None, *, root=None, storage_root=None, cache_root=None):
+def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
+               backend=None, llama_dir=None, gpu=0):
     """Create one process-local service; health and submission do not load models."""
     if service is None:
         from .api_backend import make_local_runner
@@ -169,7 +170,8 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None):
         store, cache = storage_root.resolve(), cache_root.resolve()
         if store.is_relative_to(cache) or cache.is_relative_to(store):
             raise ValueError("API storage and embedding cache must be disjoint")
-        service = JobService(storage_root, make_local_runner(root, cache_root))
+        service = JobService(storage_root, make_local_runner(root, cache_root,
+            backend=backend, llama_dir=llama_dir, gpu=gpu))
 
     @asynccontextmanager
     async def lifespan(app):

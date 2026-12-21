@@ -65,7 +65,7 @@ def _retrieve(index, question, top_k, encoder_factory, release_accelerator, repo
 
 def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory,
                  generate=False, rerank=False, top_k=10, answer_style="draft", checkpoint=None,
-                 release_accelerator=None):
+                 release_accelerator=None, search_tokenizer_info=None):
     """Factories keep BGE and Qwen lifetimes sequential; Qwen is loaded at most once."""
     validate_answer_style(answer_style)
     if not isinstance(question, str) or not question.strip():
@@ -74,11 +74,14 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         raise ValueError("top_k must be between one and ten")
     if type(generate) is not bool or type(rerank) is not bool:
         raise ValueError("generate and rerank must be booleans")
-    info = tokenizer_identity(tokenizer)
+    if search_tokenizer_info is not None and (generate or rerank):
+        raise ValueError("Generator calls require the pinned answer tokenizer")
+    info = tokenizer_identity(tokenizer) if search_tokenizer_info is None else search_tokenizer_info
     implementation = {name: hashlib.sha256(Path(__file__).parent.joinpath(name).read_bytes()).hexdigest()
         for name in ("pipeline.py", "reporting.py", "corpus.py", "pmc.py", "dates.py", "live.py", "pubmed_query.py", "retrieval/dense.py", "retrieval/embeddings.py",
             "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
+            "inference/llama.py", "inference/llama_server.py",
             "generation/compact.py", "generation/context.py",
             "generation/answers.py", "generation/reviews.py", "generation/contracts.py", "generation/quotes.py")}
     for name in ("generation/source_scope.py", "generation/source_findings.py"):

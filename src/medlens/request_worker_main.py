@@ -38,7 +38,10 @@ def main():
         raise ValueError("Invalid request-worker submission identity")
     def progress(stage, status):
         _atomic_json(path.with_name("worker-progress.json"), {"stage": stage, "status": status})
-    report = make_inline_runner(value["root"], value["cache_root"])(request, value["output"], progress)
+    backend, gpu, llama_dir = sys.argv[2:]
+    run = make_inline_runner(value["root"], value["cache_root"], backend=backend,
+                             gpu=int(gpu), llama_dir=llama_dir or None)
+    report = run(request, value["output"], progress)
     # Early setup/network failures may precede answer construction. Give these
     # failures an explicit uncompleted answer without repairing malformed success.
     if isinstance(report, dict) and report.get("status") in {"failed", "interrupted"} and "answer" not in report:

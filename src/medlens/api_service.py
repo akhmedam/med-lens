@@ -68,6 +68,18 @@ def _pipeline_error(report):
     stage = _stage(raw_error.get("stage", report.get("stage")))
     if raw_error.get("type") == "RequestWorkerError":
         return _error("search_worker_failed", "The isolated search worker failed.", stage)
+    if raw_error.get("type") == "LlamaAssetError":
+        return _error("local_model_unavailable",
+            "Check --llama-dir for the b13467 server and Qwen3.5-4B-Q4_K_M.gguf. Search-only remains available.", stage)
+    if raw_error.get("type") == "LlamaServerError":
+        return _error("local_inference_failed",
+            "Local llama.cpp failed. Check the build, selected device and available memory.", stage)
+    if raw_error.get("type") == "AnswerTokenizerError":
+        return _error("answer_tokenizer_unavailable",
+            "Check the pinned Qwen3.5-4B tokenizer under --root. Search-only remains available.", stage)
+    if raw_error.get("type") == "FileNotFoundError" and stage in {
+            "setup", "query-validation", "retrieval", "passage-embeddings"}:
+        return _error("search_setup_failed", "Check the BGE model and tokenizer files under --root.", stage)
     if report.get("status") == "interrupted":
         return _error("search_interrupted", "Search execution was interrupted.", stage)
     codes = {
@@ -115,6 +127,7 @@ class JobService:
         self.storage_root = Path(storage_root).resolve()
         self.storage_root.mkdir(parents=True, exist_ok=True)
         self._runner = runner
+        self._policy_snapshot = getattr(runner, "policy_snapshot", policy_snapshot)
         self._lock = RLock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="medlens-search")
         self._jobs = {}
@@ -167,15 +180,16 @@ class JobService:
             if self._active_id is not None:
                 raise ServiceBusy("Another search request is already running.")
             request_id = uuid4().hex
-            self._active_id = request_id
             created = _now()
-            job = {"schema_version": 1, "mvp_policy": policy_snapshot(), "request_id": request_id, "status": "queued",
+            job = {"schema_version": 1, "mvp_policy": self._policy_snapshot(),
+                "request_id": request_id, "status": "queued",
                 "stage": "queued", "created_at": created, "started_at": None,
                 "updated_at": created, "finished_at": None, "request": asdict(request),
                 "result": None, "error": None,
                 "timing": {"timeout_seconds": budget.seconds,
                     "scope": "transport-ingress-through-confirmed-cleanup",
                     "terminal_after_cleanup_seconds": None}}
+            self._active_id = request_id
             self._jobs[request_id] = job
             try:
                 self._directory(request_id).mkdir(parents=False, exist_ok=False)
