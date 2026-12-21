@@ -7,9 +7,21 @@ from .qwen import STOP_TOKEN_IDS
 from .profiles import DEFAULT_MODEL, get_profile
 
 
-def runtime_factory(engine, *, model=DEFAULT_MODEL, root=None, model_dir=None, worker_python=None):
+def runtime_factory(engine, *, model=DEFAULT_MODEL, root=None, model_dir=None, worker_python=None,
+                    llama_dir=None, gpu=0):
     root = Path(root) if root else Path(__file__).resolve().parents[3]
     profile = get_profile(model)
+    if engine in ("cpu", "vulkan"):
+        if model != "4b" or model_dir is not None or worker_python is not None:
+            raise ValueError("llama.cpp requires the 4b GGUF profile without MLX paths")
+        from .llama import LlamaRuntime, identity
+        directory = Path(llama_dir).resolve() if llama_dir else root / ".cache/llama.cpp"
+        def make():
+            return LlamaRuntime(root, directory, engine, gpu)
+        make.identity = identity(engine, gpu)
+        return make
+    if llama_dir is not None or gpu:
+        raise ValueError("llama.cpp options require cpu or vulkan")
     policy = {"engine": engine, "model_id": profile["model_id"], "revision": profile["revision"],
               "answer_model": model, "answer_policy": profile["answer_policy"],
               "eos_token_ids": list(STOP_TOKEN_IDS), "do_sample": False}

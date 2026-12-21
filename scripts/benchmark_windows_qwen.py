@@ -5,25 +5,17 @@ or another private directory. No retrieval, application fallback or cloud client
 """
 
 import argparse
-from contextlib import contextmanager
 import hashlib
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPException
 import json
-import os
 from pathlib import Path
-import re
-import secrets
-import socket
 import subprocess
-from time import monotonic, sleep
+from time import monotonic
 
-import psutil
-
+from medlens.inference.llama_server import BUILD, MODEL_SHA256, arguments, check_device, request, serve
 from medlens.request_deadline import RequestBudget
 
 
-MODEL_SHA256 = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
-BUILD = "13467"
 CASES = {
     "focused": (
         "In adults aged 65 or older with depression, how did physical exercise compare "
@@ -115,82 +107,6 @@ def validate(stage, content, abstracts):
             return False, []
         exact.append(row["pmid"] in abstracts and row["quote"] in abstracts[row["pmid"]])
     return True, exact
-
-
-def port_number():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def request(port, route, timeout, body=None, *, key):
-    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
-    try:
-        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
-        connection.request("POST" if body else "GET", route, body, headers)
-        response = connection.getresponse()
-        payload = response.read()
-        if response.status == 503 and route == "/health":
-            return None
-        if response.status != 200:
-            raise RuntimeError(f"Server returned {response.status} on {route}")
-        return json.loads(payload)
-    finally:
-        connection.close()
-
-
-def arguments(exe, model, backend, port):
-    device, layers = ("Vulkan0", "all") if backend == "vulkan" else ("none", "0")
-    return [str(exe), "--model", str(model), "--host", "127.0.0.1", "--port", str(port),
-            "--offline", "--no-webui", "--no-slots", "--parallel", "1", "--verbosity", "4",
-            "--device", device, "--gpu-layers", layers, "--fit", "off",
-            "--threads", "8", "--threads-batch", "8", "--ctx-size", "4096",
-            "--batch-size", "512", "--ubatch-size", "256", "--no-warmup",
-            "--no-cache-prompt", "--reasoning", "off"]
-
-
-def check_device(backend, log):
-    match = re.search(r"offloaded (\d+)/(\d+) layers to GPU", log)
-    offloaded = int(match[1]) if match else 0
-    if backend == "vulkan":
-        if not offloaded or offloaded != int(match[2]) or "Vulkan0" not in log:
-            raise RuntimeError("Could not verify full Vulkan offload. Inspect the server log.")
-    elif offloaded:
-        raise RuntimeError("CPU run offloaded layers to a GPU")
-    return offloaded
-
-
-@contextmanager
-def serve(exe, model, backend, log, budget):
-    port = port_number()
-    args = arguments(exe, model, backend, port)
-    key = secrets.token_urlsafe(32)
-    with log.open("xb") as file:
-        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=file, stderr=file,
-                                 env={**os.environ, "LLAMA_API_KEY": key})
-        try:
-            while child.poll() is None:
-                if monotonic() >= budget.work_deadline:
-                    raise TimeoutError("Model startup exceeded the work budget")
-                try:
-                    if request(port, "/health", 1, key=key):
-                        break
-                except (ConnectionError, TimeoutError):
-                    pass
-                sleep(.05)
-            else:
-                raise RuntimeError(f"llama-server exited with {child.returncode}. Inspect {log.name}.")
-            startup = budget.elapsed()
-            offload = check_device(backend, log.read_text(encoding="utf-8", errors="replace"))
-            yield port, psutil.Process(child.pid), startup, offload, key
-        finally:
-            if child.poll() is None:
-                child.terminate()
-            try:
-                child.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=3)
 
 
 def completion(port, budget, stage, question, abstracts, *, key, answer_tokens):
