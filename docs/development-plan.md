@@ -11,8 +11,9 @@ unverified.
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.
 - The [Windows Qwen benchmark](windows-local-qwen.md) compares CPU and Vulkan
-  on fixed abstracts. The integrated worker has also run on replayed PubMed
-  responses. Clean Windows setup and live CLI/API validation remain open.
+  on fixed abstracts. The [Windows installation](windows-setup.md) and
+  [live validation](windows-validation.md) cover the installed CLI and
+  loopback API with fresh PubMed results.
 - Fresh PubMed acquisition, reusable vectors, source-bound quotations, the
   [interactive CLI](interactive-cli.md) and [local API](local-api.md) are
   implemented. Each request owns a POSIX process group or Windows Job Object.
@@ -34,14 +35,14 @@ unverified.
 ### Code, CI and documentation
 
 - [x] Consolidate installation into required runtime dependencies and a separate
-  development toolchain. Keep the isolated MLX environment required because its
-  dependency versions differ from the main environment.
+  development toolchain. Apple Silicon also needs an isolated MLX environment
+  because its dependency versions differ from the main environment.
 - [x] Replace development-session filenames and headings with descriptive names.
   Preserve historical experiment payloads, source identities, hashes and genuine
   manual-human annotations.
 - [x] Configure CI for offline regression, lint, package build and installed-wheel
-  checks. CPU grammar fixtures are required development checks; model execution
-  requires the isolated MLX environment and Apple hardware.
+  checks. CPU grammar fixtures run offline. Model execution requires prepared
+  assets for the chosen platform.
 - [x] Keep the README focused on purpose, prerequisites, installation and the
   request flow; link detailed setup, usage and limitations from it.
 - [x] Verify offline tests, dependency pins, lint and distribution packaging
@@ -50,6 +51,9 @@ unverified.
 
 ### Clean installation and release candidate
 
+- [x] Check the Windows x64 install, fresh CLI/API delivery, cache reuse and
+  source offsets on a single development question. Retain the broader release
+  gates below.
 - [ ] Follow the documented setup from a clean checkout on Apple Silicon.
 - [ ] Verify pinned BGE and native Qwen assets, their source revisions and hashes.
 - [ ] Exercise CLI and API through fresh retrieval, findings, delivery and cleanup.
@@ -95,8 +99,7 @@ provenance and never fill pending human-reference fields.
 ## Platform and post-MVP work
 
 The documented installation uses Python 3.11 on macOS with Apple Silicon.
-The Windows preview targets x64 with local llama.cpp. Clean installation
-and live verification on Windows are the next milestone checks. Linux inference
+The [Windows x64 setup](windows-setup.md) uses local llama.cpp. Linux inference
 and a dedicated CUDA backend remain outside the preview.
 
 Other deferred work includes a web UI, larger corpora and broader PMC use.

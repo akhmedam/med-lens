@@ -8,7 +8,8 @@ without running the MedLens HTTP API.
 
 ## Start
 
-Use [README installation](../README.md#installation), then run:
+On Windows follow the [PowerShell setup and CLI steps](windows-setup.md).
+On Apple Silicon follow the [macOS installation](../README.md#installation) and run
 
 ```sh
 .venv/bin/medlens

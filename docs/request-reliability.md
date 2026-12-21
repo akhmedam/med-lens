@@ -28,9 +28,11 @@ including on a successful return. See [Windows checks](windows-worker.md).
 
 Admission remains reserved through cleanup. If termination/reaping cannot be
 confirmed, the service becomes unavailable rather than starting another job.
-An internal cancellation event can interrupt a runner and preserve its last
-checkpoint. Closing an HTTP connection does not cancel work. Ctrl+C drains the
-accepted job with the deadline active. There is no manual cancel endpoint.
+CLI Ctrl+C signals the cancellation event and waits for the supervisor to
+stop the process tree. The last checkpoint and the final supervisor outcome
+stay separate. Closing an HTTP connection does not cancel work. Stopping the
+API server drains accepted work under its existing deadline. There is no
+manual cancel endpoint.
 
 On timeout, job execution is `failed` with `search_timeout`, and the answer is
 `not_completed`. It is not a completed `insufficient_evidence` selection. An

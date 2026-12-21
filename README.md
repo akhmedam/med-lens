@@ -10,10 +10,12 @@ results require human review and are not clinical advice. See the
 
 ## Windows preview
 
-The [Windows runtime guide](docs/windows-local-runtime.md) covers the CLI and
-local API with prepared assets. Windows runs BGE on CPU and Qwen through
-llama.cpp on Vulkan by default. Choose `--backend cpu` for CPU generation.
-Search-only needs BGE and PubMed access and skips Qwen entirely.
+Follow the [Windows setup guide](docs/windows-setup.md) for a clean Python
+3.11 x64 environment, pinned downloads, the CLI, the loopback API and recovery.
+Windows runs BGE on CPU and Qwen through llama.cpp on Vulkan by default.
+Choose `--backend cpu` for CPU generation. Search-only needs BGE and PubMed
+access and skips Qwen entirely. See the [Windows checks](docs/windows-validation.md)
+for measured results and limits.
 
 ## macOS prerequisites
 
@@ -23,6 +25,9 @@ Search-only needs BGE and PubMed access and skips Qwen entirely.
   downloaded papers and caches.
 
 ## Installation
+
+These commands are for macOS on Apple Silicon. For Windows, use
+[PowerShell setup](docs/windows-setup.md).
 
 ```sh
 git clone https://github.com/akhmedam/med-lens.git
