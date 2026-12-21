@@ -8,7 +8,14 @@ This is a research tool. Source selection can make scientific or scope errors;
 results require human review and are not clinical advice. See the
 [current assessment](docs/usefulness-research.md).
 
-## Prerequisites
+## Windows preview
+
+The [Windows runtime guide](docs/windows-local-runtime.md) covers the CLI and
+local API with prepared assets. Windows runs BGE on CPU and Qwen through
+llama.cpp on Vulkan by default. Choose `--backend cpu` for CPU generation.
+Search-only needs BGE and PubMed access and skips Qwen entirely.
+
+## macOS prerequisites
 
 - macOS on Apple Silicon and Python 3.11.
 - Git and internet access to PubMed and Hugging Face.
@@ -53,7 +60,7 @@ See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.m
 
 1. Fetch fresh PubMed titles and abstracts, with up to 100 candidates by default.
 2. Rank article passages with BGE embeddings and return the top ten papers.
-3. Use Qwen3.5-4B through MLX to select source findings, then check quotation and
+3. Use Qwen3.5-4B through MLX or llama.cpp to select source findings, then check quotation and
    citation identity. Scientific relevance and completeness still require review.
 
 Unchanged passages reuse cached embeddings. Models, caches, source snapshots and

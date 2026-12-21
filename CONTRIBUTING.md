@@ -25,9 +25,10 @@ or `feat/` and commit messages that explain the behavior changed.
 
 CI installs the package on Linux, runs offline tests including HTTP, annotation
 JavaScript and native grammar fixtures, and verifies the built wheel's resources
-and commands outside the checkout. It downloads no models or PubMed data. These
-checks do not establish support for inference on Linux or validate answer quality;
-the application requires macOS/Apple Silicon and its isolated MLX runtime.
+and commands outside the checkout. Windows CI covers worker isolation, storage,
+backend selection and the local server protocol. Both jobs use offline fixtures.
+Real inference needs the prepared [Windows](docs/windows-local-runtime.md) or
+[Apple Silicon](docs/native-mlx.md) assets. Report answer quality separately.
 
 Keep models, caches, source snapshots and raw results out of Git. Preserve frozen
 evaluation inputs, hashes and human/AI provenance. Report any inference or

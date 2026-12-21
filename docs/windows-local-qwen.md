@@ -1,6 +1,6 @@
 # Local Qwen on Windows
 
-[Experiment #47](https://github.com/akhmedam/med-lens/issues/47) compares two local backends on the same Windows x64 machine. It uses MedLens abstracts and its request budget. The application still uses its existing inference backend.
+[Experiment #47](https://github.com/akhmedam/med-lens/issues/47) compares two local backends on the same Windows x64 machine. It uses MedLens abstracts and its request budget. For the integrated CLI and API, see the [Windows runtime guide](windows-local-runtime.md).
 
 ## Setup
 

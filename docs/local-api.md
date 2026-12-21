@@ -1,10 +1,12 @@
 # Local research API
 
-The loopback API exposes the [supported MVP](mvp.md): fresh PubMed titles and
-abstracts → BGE/MPS Dense ranking → Qwen3.5-4B/MLX source-findings cards. It uses
-the same policy as the terminal CLI. Submission returns an ID immediately;
+The loopback API uses the same local pipeline as the CLI. BGE ranks fresh PubMed
+titles and abstracts. Qwen3.5-4B selects quotations for source-findings cards.
+Submission returns an ID immediately and
 clients poll progress and the structured result. One job may run at a time.
-The application policy is `medlens-mvp-source-findings-v3`, with selector
+The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v3`.
+The [Windows preview](windows-local-runtime.md) uses
+`medlens-llama-source-findings-v1`. Both use selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -110,9 +112,10 @@ be disjoint.
 
 The request clock starts at HTTP ingress, before body validation and admission.
 The 180-second policy allocates 175 seconds to work, three to cleanup and two to
-terminal delivery. The supervisor owns a fresh process group per accepted job,
-including the pipeline and its native MLX descendant. At the work deadline it
-terminates the group and confirms reaping before releasing the admission lane.
+terminal delivery. The supervisor owns a Windows Job Object or POSIX process
+group per accepted job, including the pipeline and its local inference child.
+At the work deadline it stops the processes and verifies cleanup before
+accepting another request.
 A pipeline `complete` checkpoint can precede cleanup; health and status remain
 available while the parent supervises the job.
 

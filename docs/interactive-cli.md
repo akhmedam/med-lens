@@ -1,9 +1,10 @@
 # Interactive CLI
 
-The primary MedLens interface is a plain-text terminal session: enter an English
+The primary MedLens interface is a plain-text terminal session. Enter an English
 biomedical question, watch stage messages, then read source findings, citations
-and ranked articles. It runs the [supported MVP](mvp.md) on macOS/Apple Silicon
-without an HTTP server, FastAPI installation or extra CLI dependency.
+and ranked articles. See the [Windows preview](windows-local-runtime.md) for
+Vulkan and CPU or the [Apple Silicon MVP](mvp.md) for MLX. The CLI works
+without running the MedLens HTTP API.
 
 ## Start
 
@@ -15,13 +16,14 @@ Use [README installation](../README.md#installation), then run:
 
 From a checkout, `.venv/bin/python scripts/medlens_cli.py` is equivalent. Help and
 an idle session do not load models. Accepted research jobs require the prepared
-BGE/Qwen assets; missing dependencies or assets produce an explicit setup error.
+BGE assets. Generating findings also requires the local Qwen tokenizer and model.
 
 The interface is Russian; supported questions are English biomedical research
 questions. Language and topic are not classified or translated. Source text and
 quotations remain in their original language. Each question searches PubMed
-anew and can reuse unchanged passage vectors. The shared application policy is
-`medlens-mvp-source-findings-v3`. Exact quotations are selected by
+anew and can reuse unchanged passage vectors. The application records
+`medlens-mvp-source-findings-v3` for MLX and `medlens-llama-source-findings-v1`
+for llama.cpp. Exact quotations are selected by
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` in one bounded model call.
 
 ```text
@@ -97,7 +99,7 @@ resumption after abrupt termination is outside this MVP.
 For interactive input, the request budget begins before validation/admission
 after the question is entered; time spent typing is excluded. A one-shot request
 starts its clock at CLI invocation. The shared 180-second policy reserves
-175 seconds for work, three for terminating/reaping the request process group
+175 seconds for work, three for stopping and reaping the request processes
 and two for delivery. The CLI records delivery after printing/flushing the
 terminal result. Slow terminal output still needs an observed full-request
 measurement; work-budget enforcement alone is not a latency pass.
