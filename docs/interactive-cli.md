@@ -8,7 +8,8 @@ without running the MedLens HTTP API.
 
 ## Start
 
-Use [README installation](../README.md#installation), then run:
+On Windows follow the [PowerShell setup and CLI steps](windows-setup.md).
+On Apple Silicon follow the [macOS installation](../README.md#installation) and run
 
 ```sh
 .venv/bin/medlens
@@ -90,11 +91,11 @@ Terminal controls are escaped for display; stored quotations are not rewritten.
 
 ## Completion and exit
 
-Ctrl+D at the prompt and `/quit` exit 0. Ctrl+C exits 130. During a request it
-waits for that accepted job and runtime cleanup; it does not cancel the job.
-Repeated Ctrl+C is ignored during this wait. The automatic request deadline
-continues to apply; Ctrl+C is not a separate immediate-cancel command. Automatic
-resumption after abrupt termination is outside this MVP.
+End of input at the prompt and `/quit` exit 0. Ctrl+C exits 130. During an
+active request it asks the supervisor to stop the worker and its model
+processes, then waits for cleanup. A cancelled job records `interrupted`.
+Repeated Ctrl+C is ignored during cleanup. Closing an HTTP client still
+leaves its accepted job running. Interrupted work is never resumed automatically.
 
 For interactive input, the request budget begins before validation/admission
 after the question is entered; time spent typing is excluded. A one-shot request

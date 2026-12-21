@@ -8,10 +8,10 @@ There is no automatic switch to CPU or hosted inference.
 
 ## Run with prepared assets
 
-Use a Python 3.11 environment with MedLens and its retrieval dependencies
-installed. Run these PowerShell commands from a checkout containing the prepared
-assets or replace `$root` with that directory. A clean installation walkthrough
-and fresh network checks are tracked in [#50](https://github.com/akhmedam/med-lens/issues/50).
+Follow the [clean installation walkthrough](windows-setup.md) to prepare the
+environment and assets. Run these PowerShell commands with the environment's
+Scripts directory on PATH or use the Python commands in that walkthrough.
+See [live validation](windows-validation.md) for the CLI and API measurements.
 
 ```powershell
 $root = (Get-Location).Path

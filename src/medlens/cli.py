@@ -25,7 +25,7 @@ HELP = """Введите биомедицинский вопрос на англ
 /export [PATH]        Сохранить последний результат: .html или .json
 /quit                 Выход
 Настройки поиска задаются флагами запуска; medlens --help.
-Ctrl+C во время поиска ждёт завершения задания и освобождения модели."""
+Ctrl+C отменяет запрос и выходит после освобождения модели."""
 
 STAGES = {
     'queued': 'Запрос принят', 'setup': 'Подготовка',
@@ -68,11 +68,20 @@ def export_job(job, destination):
     return path
 
 
-def _close(service):
+def _close(service, *, interrupted=False, say=print):
     """A second SIGINT must not abandon the native worker during shutdown."""
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
-        service.close()
+        try:
+            if interrupted:
+                if service.cancel_active():
+                    say('\nОтменяю запрос и освобождаю модель…')
+                elif service.health().get('active_request_id'):
+                    say('\nВыход после текущего запроса. Жду завершения и освобождения модели…')
+                else:
+                    say('\nВыход.')
+        finally:
+            service.close()
     finally:
         signal.signal(signal.SIGINT, previous)
 
@@ -87,7 +96,7 @@ def _exit_code(job):
 
 def run_session(service, options, *, question=None, read=None, output=None,
                 poll_interval=0.25, submission_started=None):
-    """Own a single service until idle exit or graceful drain after Ctrl+C.
+    """Own a single service until idle exit or cancellation and cleanup after Ctrl+C.
 
     The injectable input/output boundary keeps tests independent of models/network.
     A failed search can be followed by another question if service health is ready.
@@ -99,6 +108,7 @@ def run_session(service, options, *, question=None, read=None, output=None,
         print(text, file=output, flush=True)
 
     last_job = None
+    interrupted = False
     one_shot = question is not None
     try:
         if not one_shot:
@@ -193,13 +203,10 @@ def run_session(service, options, *, question=None, read=None, output=None,
                 say('Сервис недоступен для новых запросов. Требуется перезапуск.')
                 return 1
     except KeyboardInterrupt:
-        if service.health().get('active_request_id'):
-            say('\nВыход после текущего запроса: задание не отменено. Жду завершения и освобождения модели…')
-        else:
-            say('\nВыход.')
+        interrupted = True
         return 130
     finally:
-        _close(service)
+        _close(service, interrupted=interrupted, say=say)
 
 
 def main(argv=None):

@@ -17,7 +17,7 @@ from medlens.api_backend import make_local_runner
 from medlens.api_contract import SearchRequest
 from medlens.api_service import JobService, ServiceUnavailable
 from medlens.request_deadline import RequestBudget
-from medlens.request_worker import IsolatedRunner
+from medlens.request_worker import IsolatedRunner, _atomic_json
 
 QUESTION = "Does fictional intervention reduce symptoms?"
 FAKE_WORKER = r'''import json, os, pathlib, signal, subprocess, sys, time
@@ -62,6 +62,44 @@ envelope.update(mode.get('envelope_update', {}))
 if not mode.get('missing_result'):
     (path.parent / 'worker-result.json').write_text(json.dumps(envelope if not mode.get('bare_report') else report))
 '''
+
+
+class ProgressPublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / "worker-progress.json"
+        self.path.write_bytes(b'{"stage":"retrieval"}')
+
+    @unittest.skipUnless(os.name == "nt", "Windows open file sharing")
+    def test_open_reader_does_not_break_the_next_progress_checkpoint(self):
+        with self.path.open("rb") as reader:
+            def finish_poll(_):
+                self.assertEqual(json.loads(reader.read()), {"stage": "retrieval"})
+                reader.close()
+            with patch("medlens.request_worker.time.sleep", side_effect=finish_poll) as retry:
+                _atomic_json(self.path, {"stage": "answer"})
+            retry.assert_called_once()
+        self.assertEqual(json.loads(self.path.read_bytes()), {"stage": "answer"})
+
+    def test_persistent_progress_denial_is_bounded_and_preserves_last_good_file(self):
+        error = PermissionError("locked")
+        error.winerror = 5
+        with patch("medlens.request_worker.os.replace", side_effect=error) as replace, \
+                patch("medlens.request_worker.time.sleep") as wait, self.assertRaises(PermissionError):
+            _atomic_json(self.path, {"stage": "answer"})
+        self.assertEqual(replace.call_count, 5)
+        self.assertAlmostEqual(sum(call.args[0] for call in wait.call_args_list), .075)
+        self.assertEqual(json.loads(self.path.read_bytes()), {"stage": "retrieval"})
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_other_errors_and_final_outcomes_are_not_retried(self):
+        locked = PermissionError("locked")
+        locked.winerror = 32
+        for path, error in ((self.path, PermissionError("other")), (self.root / "worker-outcome.json", locked)):
+            with patch("medlens.request_worker.os.replace", side_effect=error) as replace, \
+                    self.assertRaises(PermissionError):
+                _atomic_json(path, {})
+            replace.assert_called_once()
 
 
 class RequestWorkerTests(unittest.TestCase):
@@ -328,7 +366,8 @@ class RequestWorkerTests(unittest.TestCase):
         class DeadlineRunner:
             def __call__(self, *args):
                 raise AssertionError('service bypassed bounded runner')
-            def run_with_budget(inner, request, output, progress, budget):
+            def run_with_budget(inner, request, output, progress, budget, *, cancel_event):
+                self.assertFalse(cancel_event.is_set())
                 self.assertGreaterEqual(budget.elapsed(), 61)
                 self.assertGreater(budget.work_deadline, time.monotonic())
                 return {'status':'failed','stage':'answer','deadline_exceeded':True,

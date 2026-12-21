@@ -72,12 +72,13 @@ exclusions produce an explicit insufficient-evidence result; malformed output
 is withheld. Execution status and answer status are separate.
 
 One application instance accepts one job at a time. Each request runs in a fresh
-process group, with sequential BGE and Qwen phases. Work stops at the shared
+POSIX process group or Windows Job Object, with sequential BGE and Qwen phases. Work stops at the shared
 175-second boundary. Up to three seconds remain for process termination/reaping
 and two for terminal delivery. Admission waits for confirmed cleanup and stops
-if cleanup is uncertain. Ctrl+C requests exit after the active job and cleanup;
-the request deadline still applies. Public reports exclude raw prompts, runtime
-paths and diagnostic exceptions; private run artifacts remain local.
+if cleanup is uncertain. CLI Ctrl+C requests cancellation and waits for cleanup.
+An API server shutdown waits for the active job under its existing deadline.
+Public reports exclude raw prompts, runtime paths and diagnostic exceptions.
+Private run artifacts remain local.
 
 A deadline failure has execution status `failed` and answer status
 `not_completed`. It is not `insufficient_evidence` and cannot count as a

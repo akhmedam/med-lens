@@ -11,7 +11,8 @@ The [Windows preview](windows-local-runtime.md) uses
 
 ## Start
 
-Use [README installation](../README.md#installation), then start the API:
+On Windows follow the [PowerShell setup and API steps](windows-setup.md).
+On Apple Silicon follow the [macOS installation](../README.md#installation) and run
 
 ```sh
 .venv/bin/medlens-api

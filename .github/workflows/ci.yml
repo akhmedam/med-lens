@@ -32,7 +32,8 @@ jobs:
       - name: Exercise local inference contracts, process ownership, deadlines, memory and storage
         run: |
           $env:PYTHONPATH = "$PWD\src;$PWD\tests"
-          python -m unittest -v test_request_worker test_process_memory test_api_service test_vector_cache test_mvp test_llama_runtime test_api_backend
+          python -m unittest -v test_request_worker test_process_memory test_api_service test_vector_cache test_mvp test_llama_runtime test_api_backend `
+            test_windows_setup test_verify_source_run test_cli.CLISessionTests.test_ctrl_c_requests_cancellation_and_waits_for_confirmed_cleanup
 
   checks:
     name: Offline tests and package
