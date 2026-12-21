@@ -159,7 +159,34 @@ class CLISessionTests(unittest.TestCase):
         self.assertIn(cli.STAGES['complete'], self.output.getvalue())
         self.assertEqual(len(prompts), 2)
 
-    def test_ctrl_c_drains_real_worker_and_protects_shutdown_from_sigint(self):
+    def test_ctrl_c_requests_cancellation_and_waits_for_confirmed_cleanup(self):
+        running, cleaned = Event(), Event()
+        class Worker:
+            def __call__(self, *args):
+                raise AssertionError('Expected the supervised runner')
+            def run_with_budget(self, request, output, progress, budget, *, cancel_event):
+                running.set()
+                if not cancel_event.wait(3):
+                    raise TimeoutError('No cancellation request')
+                cleaned.set()
+                return {'status': 'interrupted', 'stage': 'answer',
+                        'answer': {'status': 'not_completed', 'claims': []},
+                        'native_worker_cleanup': {'confirmed': True, 'worker_reaped': True, 'group_absent': True}}
+        service = self.service(Worker())
+        def interrupt(_):
+            self.assertTrue(running.wait(2))
+            raise KeyboardInterrupt
+        with patch.object(cli.time, 'sleep', side_effect=interrupt):
+            self.assertEqual(self.session(service, [], question=QUESTION), 130)
+        self.assertTrue(cleaned.is_set())
+        self.assertFalse(service.cancel_active())
+        path, = service.storage_root.glob('*/job.json')
+        job = json.loads(path.read_bytes())
+        self.assertEqual(job['status'], 'interrupted')
+        self.assertTrue(job['timing']['cleanup_confirmed'])
+        self.assertIn('Отменяю запрос', self.output.getvalue())
+
+    def test_ctrl_c_drains_unmanaged_worker_and_protects_shutdown_from_sigint(self):
         running, release, cleaned = Event(), Event(), Event()
         self.addCleanup(release.set)
         def runner(request, output, progress):
@@ -188,7 +215,7 @@ class CLISessionTests(unittest.TestCase):
         self.assertTrue(cleaned.is_set())
         self.assertEqual(observed, [signal.SIG_IGN])
         self.assertIs(signal.getsignal(signal.SIGINT), original)
-        self.assertIn('задание не отменено', self.output.getvalue())
+        self.assertIn('Жду завершения', self.output.getvalue())
         path, = service.storage_root.glob('*/job.json')
         self.assertEqual(json.loads(path.read_text())['status'], 'succeeded')
         self.assertEqual(service.health()['status'], 'closed')

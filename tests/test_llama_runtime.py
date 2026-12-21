@@ -4,6 +4,8 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -154,6 +156,25 @@ class LlamaRuntimeTests(unittest.TestCase):
         self.assertEqual(llama._server_schema(fixed_tuple()), {"const": []})
         with self.assertRaises(ValueError):
             llama._server_schema({**fixed_tuple({"const": "E1.Q1"}), "maxItems": 2})
+
+    def test_private_server_log_is_removed_even_without_python_cleanup(self):
+        source = str(Path(__file__).resolve().parents[1] / "src")
+        code = """
+import os, subprocess, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+from medlens.inference.llama_server import _placement_log
+tempfile.tempdir = sys.argv[2]
+stream = tempfile.TemporaryFile()
+subprocess.run([sys.executable, "-c", "print('Vulkan1 model buffer')"], stdout=stream, check=True)
+position = stream.tell()
+assert "Vulkan1 model buffer" in _placement_log(stream, None)
+assert stream.tell() == position
+os._exit(0)
+"""
+        child = subprocess.run([sys.executable, "-c", code, source, str(self.root)],
+                               capture_output=True, text=True, timeout=15)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_wrong_device_reaps_child_and_strips_inherited_server_options(self):
         child = Mock()

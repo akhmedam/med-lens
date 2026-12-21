@@ -7,6 +7,7 @@ import re
 import secrets
 import socket
 import subprocess
+import tempfile
 from time import monotonic, sleep
 
 import psutil
@@ -68,10 +69,25 @@ def check_device(backend, log, *, gpu=0):
     offloaded = int(match[1]) if match else 0
     if backend == "vulkan":
         if not offloaded or offloaded != int(match[2]) or not re.search(rf"\bVulkan{gpu}\s+model buffer", log):
-            raise LlamaServerError("Could not verify full Vulkan offload. Inspect the server log.")
+            raise LlamaServerError("Could not verify full Vulkan offload.")
     elif backend != "cpu" or offloaded or re.search(r"Vulkan\d+\s+model buffer", log):
         raise LlamaServerError("Expected CPU-only inference")
     return offloaded
+
+
+def _placement_log(stream, path):
+    """Read startup diagnostics without moving the running server's write cursor."""
+    if path is not None:
+        return path.read_text(encoding="utf-8", errors="replace")
+    if os.name == "nt":
+        # A second handle to a delete-on-close file must share delete access.
+        def shared(name, flags):
+            return os.open(name, flags | os.O_TEMPORARY)
+        with open(stream.name, "rb", opener=shared) as reader:
+            data = reader.read(2_000_000)
+    else:
+        data = os.pread(stream.fileno(), 2_000_000, 0)
+    return data.decode("utf-8", errors="replace")
 
 
 @contextmanager
@@ -83,7 +99,9 @@ def serve(exe, model, backend, log, budget, *, context=4096, gpu=0):
     env["LLAMA_API_KEY"] = key
     if monotonic() >= budget.work_deadline:
         raise TimeoutError("No work time left for local inference")
-    with log.open("xb") as file:
+    # Only the benchmark requests a persistent log. OS-managed temporary
+    # handles also disappear when forced cancellation skips Python cleanup.
+    with (log.open("xb") if log is not None else tempfile.TemporaryFile()) as file:
         try:
             child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=file, stderr=file,
                                      env=env)
@@ -103,7 +121,7 @@ def serve(exe, model, backend, log, budget, *, context=4096, gpu=0):
             else:
                 raise LlamaServerError(f"llama-server exited with {child.returncode} during startup")
             startup = budget.elapsed()
-            offload = check_device(backend, log.read_text(encoding="utf-8", errors="replace"), gpu=gpu)
+            offload = check_device(backend, _placement_log(file, log), gpu=gpu)
             yield port, psutil.Process(child.pid), startup, offload, key
         finally:
             if child.poll() is None:

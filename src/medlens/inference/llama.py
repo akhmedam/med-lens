@@ -6,7 +6,6 @@ from http.client import HTTPException
 import json
 import os
 from pathlib import Path
-import tempfile
 import time
 
 from medlens.request_deadline import RequestBudget
@@ -94,9 +93,8 @@ class LlamaRuntime:
         self.tokenizer = load_answer_tokenizer(root, "4b")
         self._stack = ExitStack()
         try:
-            log = Path(self._stack.enter_context(tempfile.TemporaryDirectory())) / "server.log"
             self._port, self._process, _, layers, self._key = self._stack.enter_context(
-                serve(server, model, backend, log, budget, context=CONTEXT, gpu=gpu))
+                serve(server, model, backend, None, budget, context=CONTEXT, gpu=gpu))
             props = self._request("/props")
             if (props.get("build_info") != BUILD_INFO or props.get("model_path") != str(model)
                     or type(props.get("total_slots")) is not int or props["total_slots"] != 1):

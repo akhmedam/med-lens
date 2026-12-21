@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import tempfile
 import time
-from threading import RLock
+from threading import Event, RLock
 from uuid import uuid4
 
 from .api_contract import SearchRequest, public_report
@@ -132,6 +132,7 @@ class JobService:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="medlens-search")
         self._jobs = {}
         self._active_id = None
+        self._cancel_event = None
         self._future = None
         self._closing = False
         self._closed = False
@@ -190,6 +191,7 @@ class JobService:
                     "scope": "transport-ingress-through-confirmed-cleanup",
                     "terminal_after_cleanup_seconds": None}}
             self._active_id = request_id
+            self._cancel_event = Event() if callable(getattr(self._runner, "run_with_budget", None)) else None
             self._jobs[request_id] = job
             try:
                 self._directory(request_id).mkdir(parents=False, exist_ok=False)
@@ -203,11 +205,20 @@ class JobService:
                 self._future = self._executor.submit(self._run, request_id, request, budget)
             except Exception:
                 self._active_id = None
+                self._cancel_event = None
                 self._unavailable = True
                 job.update(status="failed", finished_at=_now(), updated_at=_now(),
                     error=_error("service_unavailable", "Search service could not start this request.", "setup"))
                 raise ServiceUnavailable("Search service could not start this request.") from None
             return deepcopy(job)
+
+    def cancel_active(self):
+        """Ask the isolated worker to stop. Keep the lane until cleanup is confirmed."""
+        with self._lock:
+            if self._cancel_event is None:
+                return False
+            self._cancel_event.set()
+            return True
 
     def _progress(self, request_id, stage, status):
         with self._lock:
@@ -234,7 +245,7 @@ class JobService:
             output = self._directory(request_id) / "run"
             progress = lambda stage, status: self._progress(request_id, stage, status)
             bounded = getattr(self._runner, "run_with_budget", None)
-            report = (bounded(request, output, progress, budget) if callable(bounded)
+            report = (bounded(request, output, progress, budget, cancel_event=self._cancel_event) if callable(bounded)
                 else self._runner(request, output, progress))
             if not isinstance(report, dict) or report.get("status") not in {"complete", "failed", "interrupted"}:
                 raise ValueError("Runner did not return a terminal report")
@@ -280,6 +291,7 @@ class JobService:
                     # history of answer/source payloads. get() reads them on demand.
                     self._jobs.pop(request_id, None)
                 self._active_id = None
+                self._cancel_event = None
 
     def get(self, request_id):
         with self._lock:

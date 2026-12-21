@@ -45,7 +45,19 @@ def _atomic_json(path, value):
             stream.write(body)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        # A Windows supervisor can briefly hold the progress file open while
+        # polling. Keep the previous complete checkpoint until replacement wins.
+        delays = iter((0.005, 0.010, 0.020, 0.040))
+        while True:
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as exc:
+                delay = next(delays, None)
+                if (path.name != "worker-progress.json" or delay is None
+                        or getattr(exc, "winerror", None) not in (5, 32, 33)):
+                    raise
+                time.sleep(delay)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
