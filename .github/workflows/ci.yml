@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   windows:
-    name: Windows request isolation and cache
+    name: Windows local inference, request isolation and cache
     runs-on: windows-latest
     timeout-minutes: 10
     env:
@@ -28,11 +28,11 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install only the dependencies for the offline fixtures
-        run: python -m pip install numpy==2.4.6 psutil==7.2.2
-      - name: Exercise process ownership, deadlines, memory and immutable storage
+        run: python -m pip install numpy==2.4.6 psutil==7.2.2 bm25s==0.3.14 tqdm==4.70.1
+      - name: Exercise local inference contracts, process ownership, deadlines, memory and storage
         run: |
           $env:PYTHONPATH = "$PWD\src;$PWD\tests"
-          python -m unittest -v test_request_worker test_process_memory test_api_service test_vector_cache
+          python -m unittest -v test_request_worker test_process_memory test_api_service test_vector_cache test_mvp test_llama_runtime test_api_backend
 
   checks:
     name: Offline tests and package

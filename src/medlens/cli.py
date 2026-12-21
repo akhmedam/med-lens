@@ -15,7 +15,8 @@ from .api_backend import make_local_runner
 from .api_contract import RequestValidationError, SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from .cli_output import render_evidence, render_result, safe_text
-from .mvp import ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K
+from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
+                  add_backend_arguments, select_backend)
 
 
 HELP = """Введите биомедицинский вопрос на английском и нажмите Enter.
@@ -203,7 +204,8 @@ def run_session(service, options, *, question=None, read=None, output=None,
 
 def main(argv=None):
     invocation_started = time.monotonic()
-    parser = argparse.ArgumentParser(description='Поиск MedLens и подборка цитат на macOS/Apple Silicon.')
+    parser = argparse.ArgumentParser(description='Поиск MedLens и подборка цитат на Windows и macOS.')
+    add_backend_arguments(parser)
     parser.add_argument('--question', help='Один вопрос на английском; затем выход вместо диалога')
     parser.add_argument('--limit', type=int, default=DEFAULT_CANDIDATE_LIMIT, help='Кандидатов PubMed: 1–300 (100)')
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K, help='Статей в выдаче: 1–10 (10)')
@@ -231,7 +233,12 @@ def main(argv=None):
         cache = (args.cache.expanduser() if args.cache else root / '.cache/embeddings/bge-input-v1').resolve()
         if store.is_relative_to(cache) or cache.is_relative_to(store):
             parser.error('Хранилище запросов и кеш векторов должны быть раздельными каталогами.')
-        service = JobService(store, make_local_runner(root, cache))
+        try:
+            select_backend(args.backend, gpu=args.gpu_index, llama_dir=args.llama_dir)
+        except ValueError as exc:
+            parser.error(str(exc))
+        service = JobService(store, make_local_runner(root, cache,
+            backend=args.backend, llama_dir=args.llama_dir, gpu=args.gpu_index))
     except OSError:
         parser.error('Не удалось создать хранилище запросов. Проверьте --root и --storage-dir.')
     try:

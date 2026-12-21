@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from medlens.api_contract import SearchRequest
 from medlens.mvp import (POLICY_ID, ANSWER_STYLE, ANSWER_MODEL, INFERENCE_ENGINE,
@@ -13,6 +14,24 @@ from medlens.request_deadline import RequestBudget
 
 
 class MVPPolicyTests(unittest.TestCase):
+    def test_windows_default_is_vulkan_with_explicit_cpu_and_index_overrides(self):
+        from medlens.api_backend import make_local_runner
+        with patch.object(sys, "platform", "win32"):
+            runner = make_local_runner(".", "cache")
+            self.assertEqual(runner.backend, "vulkan")
+            policy = runner.policy_snapshot()
+            self.assertNotEqual(policy["id"], POLICY_ID)
+            self.assertEqual(policy["answer"]["device"], "Vulkan0")
+            self.assertEqual(policy["answer"]["engine"], "llama.cpp")
+            self.assertEqual(policy["retrieval"]["device"], "cpu")
+            self.assertIn("windows-job", policy["request_deadline"]["enforcement"])
+            second = make_local_runner(".", "cache", gpu=1)
+            self.assertEqual(second.policy_snapshot()["answer"]["device"], "Vulkan1")
+            cpu = make_local_runner(".", "cache", backend="cpu")
+            self.assertEqual(cpu.policy_snapshot()["answer"]["device"], "cpu")
+        with patch.object(sys, "platform", "darwin"):
+            self.assertEqual(make_local_runner(".", "cache").policy_snapshot(), policy_snapshot())
+
     def test_request_deadlines_share_one_three_minute_budget(self):
         policy = policy_snapshot()
         budget = RequestBudget(started=1000.0)

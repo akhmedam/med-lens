@@ -62,7 +62,7 @@ class BackendTests(unittest.TestCase):
 
     def test_parameters_assets_callbacks_and_default_model_are_forwarded(self):
         request = Request(pubmed_query='"fictional condition"[Title]', limit=17,
-            top_k=4, generate=False, answer_style="source-findings")
+            top_k=4, generate=True, answer_style="source-findings")
         output = self.root / "job" / "run"
         progress = Mock()
         release = Mock()
@@ -80,7 +80,7 @@ class BackendTests(unittest.TestCase):
             self.assertIs(kwargs["progress"], progress)
             self.assertIs(kwargs["release_accelerator"], release)
             self.assertEqual({k: kwargs[k] for k in ("limit", "pubmed_query", "generate", "top_k", "answer_style")},
-                {"limit": 17, "pubmed_query": request.pubmed_query, "generate": False,
+                {"limit": 17, "pubmed_query": request.pubmed_query, "generate": True,
                  "top_k": 4, "answer_style": "source-findings"})
             self.assertNotIn("rerank", kwargs)
             kwargs["release_accelerator"]()
@@ -88,7 +88,7 @@ class BackendTests(unittest.TestCase):
         self.deps.run_live_question.side_effect = live
         with patch.object(api_backend, "_load_pipeline", return_value=self.deps), \
              patch.object(api_backend, "_release_mps", release):
-            result = api_backend.make_inline_runner(self.root, self.cache)(request, output, progress)
+            result = api_backend.make_inline_runner(self.root, self.cache, backend="mlx")(request, output, progress)
         self.assertEqual(result, {"status": "complete"})
         self.deps.runtime_factory.assert_called_once_with("mlx", model="4b", root=self.root)
         self.deps.PubMedClient.assert_called_once_with()
@@ -98,6 +98,33 @@ class BackendTests(unittest.TestCase):
             self.root / ".cache/tokenizers/bge-base-en-v1.5", device="mps")
         self.deps.load_answer_tokenizer.assert_called_once_with(self.root, "4b")
         release.assert_called_once_with()
+
+    def test_llama_backends_keep_bge_on_cpu_and_forward_only_local_settings(self):
+        for backend, gpu in (("cpu", 0), ("vulkan", 2)):
+            with self.subTest(backend=backend), patch.object(api_backend, "_load_pipeline", return_value=self.deps):
+                run = api_backend.make_inline_runner(self.root, self.cache, backend=backend,
+                    gpu=gpu, llama_dir=self.root / "local")
+                run(Request(), self.root / backend)
+                self.deps.runtime_factory.assert_called_with(backend, model="4b", root=self.root,
+                    llama_dir=self.root / "local", gpu=gpu)
+                kwargs = self.deps.run_live_question.call_args.kwargs
+                self.assertIsNone(kwargs["release_accelerator"])
+                self.assertEqual(kwargs["encoder_factory"](), "bge-encoder")
+                self.assertEqual(self.deps.local_encoder_policy.call_args.kwargs["device"], "cpu")
+                self.assertEqual(self.deps.BGEEncoder.call_args.kwargs["device"], "cpu")
+                self.deps.load_answer_tokenizer.side_effect = ValueError("private path")
+                with self.assertRaises(api_backend.AnswerTokenizerError):
+                    kwargs["answer_tokenizer_loader"]()
+
+    def test_local_failures_are_actionable_without_private_paths(self):
+        from medlens.api_service import _pipeline_error
+        for kind, code in (("LlamaAssetError", "local_model_unavailable"),
+                           ("LlamaServerError", "local_inference_failed"),
+                           ("AnswerTokenizerError", "answer_tokenizer_unavailable"),
+                           ("FileNotFoundError", "search_setup_failed")):
+            error = _pipeline_error({"stage": "setup", "error": {"type": kind, "message": "private path"}})
+            self.assertEqual(error["code"], code)
+            self.assertNotIn("private path", error["message"])
 
     def test_consecutive_jobs_create_distinct_factories_and_runtime_instances(self):
         factories, runtimes = [], []
@@ -151,7 +178,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(len(transport.calls), 2)
         self.assertEqual([call[0] for call in transport.calls], [0.0, 0.4])
         self.assertEqual(clock.sleeps, [0.4])
-        self.assertEqual(self.deps.runtime_factory.call_count, 2)
+        self.deps.runtime_factory.assert_not_called()
         self.deps.runtime_factory.return_value.assert_not_called()
 
     def test_existing_output_or_dangling_link_is_rejected_before_imports(self):
@@ -230,23 +257,25 @@ class BackendTests(unittest.TestCase):
         from test_live import Encoder, QUESTION, xml
         from test_shared_corpus import INFO
         from test_windows import Tokenizer as BGTokenizer
-        from test_pipeline import Tokenizer as AnswerTokenizer
+        class SearchTokenizer(BGTokenizer):
+            def encode(self, text, **kwargs):
+                return self(text, **kwargs)["input_ids"]
         client, _, transport = make_client([search_json(['1'], 1), xml()])
         native = Mock(side_effect=AssertionError("Search-only must not instantiate Qwen"))
         native.identity = {"engine": "mlx", "answer_model": "4b", "answer_policy": "compact-v1"}
         deps = SimpleNamespace(runtime_factory=Mock(return_value=native),
             PubMedClient=Mock(return_value=client),
             local_encoder_policy=Mock(return_value=Encoder().info),
-            load_tokenizer=lambda path: (BGTokenizer(), INFO),
+            load_tokenizer=lambda path: (SearchTokenizer(), INFO),
             BGEEncoder=lambda *args, **kwargs: Encoder(),
-            load_answer_tokenizer=lambda *args: AnswerTokenizer(),
+            load_answer_tokenizer=Mock(side_effect=AssertionError("Qwen tokenizer loaded")),
             run_live_question=live.run_live_question)
         release, progress = Mock(), Mock()
         output = self.root / "integration" / "run"
         with patch.object(api_backend, "_load_pipeline", return_value=deps), \
              patch.object(api_backend, "_release_mps", release), \
              patch.object(live, "sample_memory", side_effect=lambda stage: {"stage": stage, "process_peak_rss_bytes": 0}):
-            result = api_backend.make_inline_runner(self.root, self.cache)(
+            result = api_backend.make_inline_runner(self.root, self.cache, backend="vulkan")(
                 Request(question=QUESTION, generate=False), output, progress)
         self.assertEqual(result['status'], 'complete')
         self.assertTrue(result['live']['fresh_search_complete'])
@@ -256,10 +285,13 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(len(transport.calls), 2)
         self.assertTrue((output / 'run.json').is_file())
         self.assertTrue((output / 'report.html').is_file())
-        self.assertGreaterEqual(release.call_count, 3)
+        release.assert_not_called()
         self.assertIn(('pubmed-download', 'running'), [call.args for call in progress.call_args_list])
         native.assert_not_called()
-        deps.runtime_factory.assert_called_once_with('mlx', model='4b', root=self.root)
+        deps.runtime_factory.assert_not_called()
+        deps.load_answer_tokenizer.assert_not_called()
+        self.assertEqual(result["context"]["tokenizer"]["purpose"], "search-only")
+        self.assertEqual(result["runtime_policy"], {"engine": "disabled"})
 
     def test_huggingface_environment_matches_cli_and_is_set_only_at_job_start(self):
         with patch.dict(os.environ, {"HF_HOME": "/fixture/hf", "HF_HUB_DISABLE_IMPLICIT_TOKEN": "0"}):

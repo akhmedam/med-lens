@@ -1,8 +1,8 @@
 # Windows request supervision and cache checks
 
 The CLI and API share one execution slot per service. The supervisor holds it
-until the worker exits and cleanup is verified. Windows inference selection
-and loading the local model are separate work in #49.
+until the worker exits and cleanup is verified. The [local llama.cpp server](windows-local-runtime.md)
+inherits the worker's Windows Job Object.
 
 ## What the supervisor checks
 

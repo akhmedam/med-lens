@@ -1,21 +1,21 @@
 # Development plan
 
-MedLens supports one local application workflow on macOS with Apple Silicon:
-fresh PubMed titles and abstracts → BGE/MPS Dense ranking → exact evidence →
-Qwen3.5-4B/MLX source findings. The plain-text CLI and loopback API share the
-[same application policy](adr/0007-unified-mvp-policy.md). Nonempty findings
-remain partial and independently unverified.
+The CLI and loopback API share a pipeline for fresh PubMed titles and abstracts,
+BGE ranking and Qwen3.5-4B quotation selection. The [Apple Silicon setup](adr/0007-unified-mvp-policy.md)
+uses MPS and MLX. The [Windows preview](windows-local-runtime.md) runs BGE on
+CPU and Qwen on Vulkan or CPU. Nonempty findings remain partial and independently
+unverified.
 
 ## Current state
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.
 - The [Windows Qwen benchmark](windows-local-qwen.md) compares CPU and Vulkan
-  on fixed abstracts. Windows application integration and live validation remain
-  separate from this local inference experiment.
+  on fixed abstracts. The integrated worker has also run on replayed PubMed
+  responses. Clean Windows setup and live CLI/API validation remain open.
 - Fresh PubMed acquisition, reusable vectors, source-bound quotations, the
   [interactive CLI](interactive-cli.md) and [local API](local-api.md) are
-  implemented. Each accepted request owns an isolated process group.
+  implemented. Each request owns a POSIX process group or Windows Job Object.
 - [Request isolation and limits](request-reliability.md) enforce a shared budget:
   175 seconds for work, three for confirmed cleanup and two reserved for delivery.
   Timeouts are failed incomplete requests, not evidence abstentions.
@@ -94,10 +94,10 @@ provenance and never fill pending human-reference fields.
 
 ## Platform and post-MVP work
 
-The supported installation targets Python 3.11 on macOS/Apple Silicon, BGE/MPS
-and Qwen3.5-4B through MLX. Windows/Linux, NVIDIA/CUDA, CPU-only Qwen execution
-and automatic platform selection remain post-MVP work. Verify each platform
-before claiming support.
+The documented installation uses Python 3.11 on macOS with Apple Silicon.
+The Windows preview targets x64 with local llama.cpp. Clean installation
+and live verification on Windows are the next milestone checks. Linux inference
+and a dedicated CUDA backend remain outside the preview.
 
 Other deferred work includes a web UI, larger corpora and broader PMC use.
 [PMC feasibility](pmc-fulltext.md) and [shared-corpus measurements](shared-corpus.md)

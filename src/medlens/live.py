@@ -109,7 +109,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                 finally:samples.append(sample_memory('qwen-call-complete'))
         return Runtime()
 
-    measured_runtime.identity = getattr(runtime_factory, "identity", {"engine": "custom"})
+    measured_runtime.identity = ({"engine": "disabled"} if runtime_factory is None
+        else getattr(runtime_factory, "identity", {"engine": "custom"}))
     save(report)
     try:
         stage('query-validation')
@@ -149,11 +150,19 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
             index = measure('index_validation', lambda: DenseIndex(output/'dataset', output/'windows', output/'embeddings'))
             for row in index.windows:source_section(index.articles[row['pmid']], row)
             live.update(window_artifact_id=wm['artifact_id'], embedding_artifact_id=em['artifact_id'])
-            answer_tokenizer = measure('answer_tokenizer_load', answer_tokenizer_loader)
+            search_info = None
+            if not generate and answer_tokenizer_loader is None:
+                # The search-only application needs excerpt offsets, with no
+                # generator vocabulary. Research callers may supply a tokenizer.
+                answer_tokenizer = tokenizer
+                search_info = {**info, 'special_tokens': False, 'payload_format': 'canonical-json-sources-v1',
+                               'purpose': 'search-only'}
+            else:
+                answer_tokenizer = measure('answer_tokenizer_load', answer_tokenizer_loader)
             report = run_question(index, question, encoder_factory=encoder_factory,
                 tokenizer=answer_tokenizer, runtime_factory=measured_runtime,
                 generate=generate, rerank=False, top_k=top_k, answer_style=answer_style, checkpoint=save,
-                release_accelerator=release)
+                release_accelerator=release, search_tokenizer_info=search_info)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status='interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed',
             error={'type':type(exc).__name__, 'message':str(exc), 'stage':report['stage']})
@@ -161,6 +170,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         release()
     samples.append(sample_memory('finished'))
     report['finished_at'] = datetime.now(timezone.utc).isoformat()
-    report['memory_scope'] = 'Parent process RSS high-water and stage-boundary MPS samples overlap; do not add. MLX worker RSS/Metal counters, when present in runtime metadata, are separate overlapping observations, not a system-wide or swap peak.'
+    report['memory_scope'] = ('Peak RSS covers the pipeline process. Local inference children and accelerator '
+                              'allocations are separate, potentially overlapping measurements.')
     save(report)
     return report

@@ -256,9 +256,19 @@ class CLISessionTests(unittest.TestCase):
 
 
 class CLIStartupTests(unittest.TestCase):
+    def test_backend_and_gpu_options_are_forwarded_to_the_runner(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(cli, 'make_local_runner') as runner, \
+                patch.object(cli, 'JobService'), patch.object(cli, 'run_session', return_value=0):
+            with patch.object(sys, 'platform', 'win32'):
+                self.assertEqual(cli.main(['--root', root, '--gpu-index', '1', '--llama-dir', root]), 0)
+                self.assertEqual(runner.call_args.kwargs, dict(backend='vulkan', gpu=1, llama_dir=root))
+                self.assertEqual(cli.main(['--root', root, '--backend', 'cpu']), 0)
+                self.assertEqual(runner.call_args.kwargs, dict(backend='cpu', gpu=0, llama_dir=None))
+
     def test_invalid_flags_and_overlapping_roots_do_not_create_service(self):
         for args in [['--answer-style', 'draft'], ['--answer-style', 'source-findings'], ['--limit', '0'], ['--top-k', '11'], ['--pubmed-query', ''],
-                     ['--question', 'Does?'], ['--storage-dir', '/tmp/cache', '--cache', '/tmp/cache']]:
+                     ['--backend', 'cpu', '--gpu-index', '1'], ['--backend', 'mlx', '--llama-dir', 'local'],
+                     ['--gpu-index', '-1'], ['--question', 'Does?'], ['--storage-dir', '/tmp/cache', '--cache', '/tmp/cache']]:
             with self.subTest(args=args), patch.object(cli, 'JobService') as create, \
                  redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:
@@ -273,7 +283,8 @@ class CLIStartupTests(unittest.TestCase):
                                        '--search-only',
                                        '--pubmed-query', 'fictional[Title]']), 0)
             root = Path(temporary).resolve()
-            runner.assert_called_once_with(root, root / '.cache/embeddings/bge-input-v1')
+            runner.assert_called_once_with(root, root / '.cache/embeddings/bge-input-v1',
+                backend=cli.select_backend(), llama_dir=None, gpu=0)
             create.assert_called_once_with(root / 'results/cli-requests', runner.return_value)
             self.assertEqual(session.call_args.args[1],
                 {'limit': 8, 'top_k': 2, 'generate': False, 'answer_style': 'source-findings',

@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from .request_deadline import RequestBudget
+from .mvp import policy_snapshot, select_backend
 from .storage import is_link
 
 WORKER_PROTOCOL = 1
@@ -154,11 +155,17 @@ def _failure(request, stage, kind):
 class IsolatedRunner:
     """Supervise one fresh Python process per job; do not import model modules."""
 
-    def __init__(self, root, cache_root, *, worker_script=None):
+    def __init__(self, root, cache_root, *, worker_script=None, backend=None, llama_dir=None, gpu=0):
         self.root, self.cache_root = Path(root).resolve(), Path(cache_root).resolve()
+        self.backend = select_backend(backend, gpu=gpu, llama_dir=llama_dir)
+        self.gpu = gpu
+        self.llama_dir = Path(llama_dir).expanduser().resolve() if llama_dir is not None else None
         self.worker_script = Path(worker_script) if worker_script else Path(__file__).with_name("request_worker_main.py")
         # Conservative cross-process PubMed spacing, including very short jobs.
         self._pubmed_not_before = 0.0
+
+    def policy_snapshot(self):
+        return policy_snapshot(self.backend, gpu=self.gpu)
 
     def __call__(self, request, output, progress=None):
         return self.run_with_budget(request, output, progress, RequestBudget(time.monotonic()))
@@ -205,7 +212,9 @@ class IsolatedRunner:
                         options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
                     else:
                         options = {"start_new_session": True}
-                    process = subprocess.Popen([*command, str(self.worker_script), str(payload)],
+                    # The service controls engine paths. Never accept them in HTTP input.
+                    process = subprocess.Popen([*command, str(self.worker_script), str(payload),
+                        self.backend, str(self.gpu), str(self.llama_dir or "")],
                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, **options)
                 while process.poll() is None:
                     if time.monotonic() >= budget.work_deadline:

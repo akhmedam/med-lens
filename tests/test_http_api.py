@@ -118,6 +118,8 @@ class HTTPTests(unittest.TestCase):
             {"question": "X", "top_k": "2"}, {"question": "X", "generate": 1},
             {"question": "X", "answer_style": "other"}, {"question": "X", "answer_style": "draft"},
             {"question": "X", "answer_style": "draft", "generate": False}, {"question": "X", "output_dir": "/tmp/private"},
+            {"question": "X", "backend": "cpu"}, {"question": "X", "gpu_index": 1},
+            {"question": "X", "llama_dir": "override"},
             {"question": "X", "pubmed_query": ""}, {"question": "X" * 8001}]
         with TestClient(create_app(service)) as client:
             for payload in invalid:
@@ -293,6 +295,14 @@ class HTTPTests(unittest.TestCase):
 
 
 class ServerCLITests(unittest.TestCase):
+    def test_server_uses_windows_default_and_explicit_device_options(self):
+        with tempfile.TemporaryDirectory() as root, patch("uvicorn.run"), \
+                patch("medlens.api_backend.make_local_runner") as make, patch("sys.platform", "win32"):
+            self.assertEqual(main(["--root", root]), 0)
+            self.assertEqual(make.call_args.kwargs, dict(backend="vulkan", gpu=0, llama_dir=None))
+            self.assertEqual(main(["--root", root, "--backend", "cpu", "--llama-dir", root]), 0)
+            self.assertEqual(make.call_args.kwargs, dict(backend="cpu", gpu=0, llama_dir=root))
+
     def test_help_and_invalid_bind_parameters_need_no_models(self):
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             with self.assertRaises(SystemExit) as result:
