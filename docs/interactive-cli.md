@@ -19,9 +19,14 @@ From a checkout, `.venv/bin/python scripts/medlens_cli.py` is equivalent. Help a
 an idle session do not load models. Accepted research jobs require the prepared
 BGE assets. Generating findings also requires the local Qwen tokenizer and model.
 
-The interface is Russian; supported questions are English biomedical research
-questions. Language and topic are not classified or translated. Source text and
-quotations remain in their original language. Each question searches PubMed
+The interface is Russian and accepts English biomedical research questions.
+Use `--plan-only --question "Top 5 lifestyle habits to improve sleep"` to print
+the [local plan](question-planning.md) as JSON. This needs no model files or
+network connection. Exit code 0 means ready and 2 means clarification is needed,
+the request is unsupported or input is invalid. Interactive mode prompts again
+when a question needs clarification. Submit the full revised question.
+
+Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
 `medlens-mvp-source-findings-v3` for MLX and `medlens-llama-source-findings-v1`
 for llama.cpp. Exact quotations are selected by
