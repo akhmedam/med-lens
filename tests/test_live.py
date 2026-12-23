@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 from medlens.live import run_live_question
 from medlens.pubmed_query import plan_query
+from medlens.question_plan import QuestionScopeError, require_plan
 from medlens.ingestion.pubmed import PubMedError
 from pubmed_helpers import make_client, search_json
 from test_shared_corpus import Encoder as PassageEncoder, INFO
@@ -49,6 +50,29 @@ class LiveTests(unittest.TestCase):
             tokenizer_loader=lambda:(self.tokenizer,INFO),encoder_info=Encoder().info,
             encoder_factory=self.factory,answer_tokenizer_loader=AnswerTokenizer,
             runtime_factory=self.runtime_factory,release_accelerator=lambda:self.loads.append('release'),**kwargs)
+
+    def test_scope_problem_stops_before_files_network_tokenizers_or_weights(self):
+        client, _, transport = make_client([])
+        loader = Mock(side_effect=AssertionError("unexpected loader"))
+        for question in ("Is it effective for depression?", "Should I take aspirin?"):
+            with self.assertRaises(QuestionScopeError):
+                run_live_question(question, self.root/'blocked', self.root/'cache', client=client,
+                    pubmed_query='exercise[Title]', tokenizer_loader=loader, encoder_info={},
+                    encoder_factory=loader, answer_tokenizer_loader=loader, runtime_factory=loader)
+        loader.assert_not_called()
+        self.assertEqual(len(transport.calls), 0)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_empty_search_keeps_original_scope_and_exact_override_separate(self):
+        override = '  "CBT"[Title] OR exercise[Title]  '
+        result = self.run_request('planned', [search_json([], 0)], pubmed_query=override, generate=False)
+        live = result['live']
+        self.assertEqual(live['research_plan'], require_plan(QUESTION))
+        self.assertEqual(live['query_plan']['submitted_query'], override)
+        saved = json.loads((self.root/'planned/run.json').read_bytes())
+        self.assertEqual(saved['live']['research_plan'], live['research_plan'])
+        self.assertIn('Research plan', (self.root/'planned/report.html').read_text(encoding="utf-8"))
+        self.assertEqual(len(self.transport.calls), 1)
 
     def test_fresh_query_generates_and_reviews_exact_citation_without_reranker(self):
         r=self.run_request('one',[search_json(['1'],1),xml()])

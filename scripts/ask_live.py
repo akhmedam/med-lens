@@ -13,6 +13,7 @@ from medlens.inference.backends import add_runtime_arguments, runtime_factory
 from medlens.live import local_encoder_policy, run_live_question
 from medlens.pipeline import ANSWER_STYLES
 from medlens.pubmed_query import plan_query
+from medlens.question_plan import require_plan
 from medlens.retrieval.bge_tokenizer import load_tokenizer
 from medlens.retrieval.embeddings import BGEEncoder
 
@@ -32,6 +33,7 @@ def main(argv=None):
     add_runtime_arguments(parser)
     args = parser.parse_args(argv)
     try:
+        require_plan(args.query)
         make_runtime = runtime_factory(args.engine, model=args.answer_model, root=ROOT, model_dir=args.mlx_model_dir,
                                        worker_python=args.mlx_python)
     except ValueError as exc:parser.error(str(exc))
