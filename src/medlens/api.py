@@ -13,20 +13,24 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from .api_contract import RequestValidationError, SearchRequest
+from .api_contract import SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from .request_deadline import REQUEST_TIMEOUT_SECONDS, REQUEST_DELIVERY_RESERVE_SECONDS
 from .pubmed_query import MAX_OVERRIDE_CHARS, MAX_QUESTION_CHARS
+from .question_plan import QuestionScopeError, plan_question
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
 MAX_BODY_BYTES = 256 * 1024
 
 
-class SearchBody(BaseModel):
+class PlanBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS,
         description="English biomedical research question, preserved verbatim.")
+
+
+class SearchBody(PlanBody):
     pubmed_query: str | None = Field(default=None, min_length=1, max_length=MAX_OVERRIDE_CHARS,
         description="Optional exact PubMed expression; no implicit topic filter.")
     limit: int = Field(default=DEFAULT_CANDIDATE_LIMIT, ge=MIN_CANDIDATE_LIMIT, le=MAX_CANDIDATE_LIMIT)
@@ -60,6 +64,8 @@ class JobResponse(BaseModel):
     updated_at: str
     finished_at: str | None = None
     request: StoredSearchBody
+    research_plan: dict | None = Field(default=None,
+        description="Local question scope at admission. Older jobs have no saved plan.")
     mvp_policy: dict | None = Field(default=None,
         description="Frozen application policy for this job; null for jobs predating policy records.")
     result: dict | None = None
@@ -96,7 +102,7 @@ def _nonfinite(_):
     raise ValueError("Nonfinite JSON numbers are not permitted")
 
 
-async def _request_body(request):
+async def _request_body(request, *, preview=False):
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().casefold()
     if content_type != "application/json":
         return None, _error(415, "unsupported_media_type", "Use application/json.")
@@ -120,13 +126,27 @@ async def _request_body(request):
     except (ValueError, UnicodeError, RecursionError):
         return None, _error(400, "invalid_json", "Use valid UTF-8 JSON with unique keys and finite numbers.")
     try:
+        if preview:
+            question = PlanBody.model_validate(value).question
+            return await run_in_threadpool(plan_question, question), None
         body = SearchBody.model_validate(value)
         return SearchRequest.from_payload(body.model_dump()), None
     except ValidationError as exc:
         return None, _error(422, "invalid_request", "Invalid search parameters.",
             details=exc.errors(include_url=False, include_input=False, include_context=False))
-    except RequestValidationError as exc:
+    except ValueError as exc:
         return None, _error(422, "invalid_request", str(exc))
+
+
+async def _parse_before_deadline(request, **options):
+    # A slow body must not reset the request budget at admission.
+    submitted_at = request.state.medlens_submission_started
+    try:
+        async with asyncio.timeout(max(0.0, submitted_at + REQUEST_TIMEOUT_SECONDS
+                - REQUEST_DELIVERY_RESERVE_SECONDS - time.monotonic())):
+            return await _request_body(request, **options)
+    except TimeoutError:
+        return None, _error(408, "request_timeout", "The request body time budget was exceeded.")
 
 
 def _links(job):
@@ -199,6 +219,17 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
         response.headers["Cache-Control"] = "no-store"
         return value
 
+    @app.post("/v1/plan", response_model=dict,
+        openapi_extra={"requestBody": {"required": True, "content": {"application/json": {
+            "schema": PlanBody.model_json_schema()}}}})
+    async def preview(request: Request, response: Response):
+        """Inspect the question locally, including any needed clarification, without starting a job."""
+        plan, failure = await _parse_before_deadline(request, preview=True)
+        if failure is not None:
+            return failure
+        response.headers["Cache-Control"] = "no-store"
+        return plan
+
     @app.post("/v1/requests", status_code=202, response_model=JobResponse,
         openapi_extra={"requestBody": {"required": True, "content": {"application/json": {
             "schema": SearchBody.model_json_schema()}}}},
@@ -207,20 +238,15 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
             422: {"description": "Invalid parameters"}, 503: {"description": "Service is stopping or unavailable"}})
     async def submit(request: Request, response: Response):
         submitted_at = request.state.medlens_submission_started
-        try:
-            # A slow/incomplete body cannot consume an unbounded pre-admission
-            # interval and then reset the accepted request's work budget.
-            async with asyncio.timeout(max(0.0, submitted_at + REQUEST_TIMEOUT_SECONDS
-                    - REQUEST_DELIVERY_RESERVE_SECONDS - time.monotonic())):
-                parsed, failure = await _request_body(request)
-        except TimeoutError:
-            return _error(408, "request_timeout", "The request body time budget was exceeded.")
+        parsed, failure = await _parse_before_deadline(request)
         if failure is not None:
             return failure
         try:
             submit_started = getattr(service, "submit_started", None)
             job = (await run_in_threadpool(submit_started, parsed, submitted_at)
                 if callable(submit_started) else await run_in_threadpool(service.submit, parsed))
+        except QuestionScopeError as exc:
+            return _error(422, exc.status + "_question", str(exc), details={"reason": exc.reason})
         except ServiceBusy:
             return _error(409, "service_busy", "One research request is already active.", headers={"Retry-After": "1"})
         except ServiceUnavailable:

@@ -15,6 +15,7 @@ from .api_backend import make_local_runner
 from .api_contract import RequestValidationError, SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from .cli_output import render_evidence, render_result, safe_text
+from .question_plan import QuestionScopeError, plan_question, require_plan
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   add_backend_arguments, select_backend)
 
@@ -167,6 +168,11 @@ def run_session(service, options, *, question=None, read=None, output=None,
                 submit_started = getattr(service, 'submit_started', None)
                 job = (submit_started(request, submitted_at) if callable(submit_started)
                        else service.submit(request))
+            except QuestionScopeError as exc:
+                say(str(exc))
+                if one_shot:
+                    return 2
+                continue
             except ServiceBusy:
                 say('Сервис занят другим запросом. Завершите его перед новым запуском.')
                 return 1
@@ -174,6 +180,12 @@ def run_session(service, options, *, question=None, read=None, output=None,
                 say('Сервис недоступен. Проверьте локальные артефакты и перезапустите CLI.')
                 return 1
             say('Запрос: ' + safe_text(job['request_id']))
+            plan = job.get('research_plan')
+            if plan:
+                summary = 'План: ' + plan['intent'] + ' — ' + safe_text(plan['topic']['text'])
+                if plan['requested_count'] is not None:
+                    summary += f" (до {plan['requested_count']} пунктов при наличии данных)"
+                say(summary)
             started = submitted_at
             previous = None
             while True:
@@ -214,6 +226,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Поиск MedLens и подборка цитат на Windows и macOS.')
     add_backend_arguments(parser)
     parser.add_argument('--question', help='Один вопрос на английском; затем выход вместо диалога')
+    parser.add_argument('--plan-only', action='store_true', help='Показать план --question в JSON без поиска и моделей')
     parser.add_argument('--limit', type=int, default=DEFAULT_CANDIDATE_LIMIT, help='Кандидатов PubMed: 1–300 (100)')
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K, help='Статей в выдаче: 1–10 (10)')
     parser.add_argument('--search-only', action='store_true', help='Поиск и фрагменты без генерации ответа')
@@ -222,6 +235,15 @@ def main(argv=None):
     parser.add_argument('--storage-dir', type=Path, help='Хранилище запросов; ROOT/results/cli-requests')
     parser.add_argument('--cache', type=Path, help='Кеш векторов; ROOT/.cache/embeddings/bge-input-v1')
     args = parser.parse_args(argv)
+    if args.plan_only:
+        if args.question is None:
+            parser.error('--plan-only requires --question')
+        try:
+            plan = plan_question(args.question)
+        except ValueError as exc:
+            parser.error(safe_text(str(exc)))
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0 if plan['status'] == 'ready' else 2
     # Keep the terminal focused on our stage messages, not dependency loading bars.
     os.environ.setdefault('HF_HUB_DISABLE_PROGRESS_BARS', '1')
     logging.getLogger('torch.distributed.elastic.multiprocessing.redirects').addFilter(
@@ -232,7 +254,9 @@ def main(argv=None):
     try:
         SearchRequest.from_payload({'question': args.question if args.question is not None else
                                     'What is the role of inflammation in diabetes?', **options})
-    except RequestValidationError as exc:
+        if args.question is not None:
+            require_plan(args.question)
+    except (RequestValidationError, QuestionScopeError) as exc:
         parser.error(safe_text(str(exc)))
     try:
         root = args.root.expanduser().resolve()

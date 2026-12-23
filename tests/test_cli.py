@@ -75,6 +75,19 @@ class CLISessionTests(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         self.assertEqual(json.loads(jobs[0].read_text())['status'], 'succeeded')
 
+    def test_ambiguous_question_reprompts_without_submitting_or_reusing_it(self):
+        calls = []
+        def runner(request, output, progress):
+            calls.append(request)
+            return complete(request)
+        service = self.service(runner)
+        question = 'Top 5 lifestyle habits for improving sleep'
+        self.assertEqual(self.session(service, ['Is it effective for depression?', question, '/quit']), 0)
+        self.assertIn('Name the intervention or topic', self.output.getvalue())
+        self.assertIn('до 5 пунктов', self.output.getvalue())
+        self.assertEqual([(r.question, r.top_k) for r in calls], [(question, 3)])
+        self.assertEqual(len(list(service.storage_root.glob('*/job.json'))), 1)
+
     def test_search_only_and_source_findings_flags_reach_runner(self):
         calls = []
         def runner(request, output, progress):
@@ -283,6 +296,24 @@ class CLISessionTests(unittest.TestCase):
 
 
 class CLIStartupTests(unittest.TestCase):
+    def test_plan_only_and_one_shot_clarification_need_no_service(self):
+        with patch.object(cli, 'make_local_runner') as runner, patch.object(cli, 'JobService') as service:
+            for question, status, code in [('Top five interventions for sleep', 'ready', 0),
+                                           ('Is it effective for depression?', 'ambiguous', 2),
+                                           ('Should I take aspirin?', 'unsupported', 2)]:
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    self.assertEqual(cli.main(['--plan-only', '--question', question]), code)
+                plan = json.loads(stream.getvalue())
+                self.assertEqual(plan['question'], question)
+                self.assertEqual(plan['status'], status)
+            for flags in (['--plan-only'], ['--question', 'Is it effective for depression?', '--search-only']):
+                with self.assertRaises(SystemExit) as caught, redirect_stderr(io.StringIO()):
+                    cli.main(flags)
+                self.assertEqual(caught.exception.code, 2)
+            runner.assert_not_called()
+            service.assert_not_called()
+
     def test_backend_and_gpu_options_are_forwarded_to_the_runner(self):
         with tempfile.TemporaryDirectory() as root, patch.object(cli, 'make_local_runner') as runner, \
                 patch.object(cli, 'JobService'), patch.object(cli, 'run_session', return_value=0):
@@ -324,6 +355,7 @@ class CLIStartupTests(unittest.TestCase):
 sys.path.insert(0, SOURCE)
 from medlens import cli
 with contextlib.redirect_stdout(io.StringIO()):
+    assert cli.main(['--plan-only', '--question', 'Top 5 lifestyle habits to improve sleep']) == 0
     try: cli.main(['--help'])
     except SystemExit as exc: assert exc.code == 0
     with tempfile.TemporaryDirectory() as root:

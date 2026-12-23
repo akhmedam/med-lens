@@ -55,6 +55,58 @@ class FakeService:
 
 
 class HTTPTests(unittest.TestCase):
+    def test_local_preview_has_no_job_and_cannot_supply_a_custom_plan(self):
+        service = FakeService()
+        with TestClient(create_app(service)) as client:
+            question = 'Top 5 lifestyle habits to improve sleep'
+            response = client.post('/v1/plan', json={'question': question})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertNotIn('location', response.headers)
+            plan = response.json()
+            self.assertEqual(plan['requested_count'], 5)
+            self.assertEqual(plan['count_policy'], 'upper_bound')
+            for path in ('/v1/requests', '/v1/plan'):
+                data = {'question': question, 'research_plan': plan}
+                self.assertEqual(client.post(path, json=data).status_code, 422)
+            for data in ({'question': question, 'generate': True}, {'question': 'x\ny'}, {'question': 2}):
+                self.assertEqual(client.post('/v1/plan', json=data).status_code, 422)
+            self.assertEqual(client.post('/v1/plan', content=b'{"question":"X","question":"Y"}',
+                headers={'content-type': 'application/json'}).status_code, 400)
+            self.assertEqual(service.calls, [])
+
+    def test_scope_errors_do_not_create_jobs_or_block_a_clarified_request(self):
+        calls = []
+        def runner(request, output, progress):
+            calls.append(request.question)
+            return {'status': 'complete', 'stage': 'complete', 'runtime_load_count': 0,
+                    'question': request.question, 'answer': {'status': 'not_requested', 'claims': []}}
+        with tempfile.TemporaryDirectory() as root:
+            service = JobService(root, runner)
+            with TestClient(create_app(service)) as client:
+                for question, status in (('Is it effective for depression?', 'ambiguous'),
+                                         ('Should I take aspirin?', 'unsupported')):
+                    preview = client.post('/v1/plan', json={'question': question}).json()
+                    self.assertEqual(preview['status'], status)
+                    result = client.post('/v1/requests', json={'question': question,
+                        'pubmed_query': 'intervention[Title]', 'generate': False})
+                    self.assertEqual(result.status_code, 422)
+                    error = result.json()['error']
+                    self.assertEqual(error['code'], status + '_question')
+                    self.assertEqual(error['details']['reason'], preview['reason'])
+                    self.assertEqual(error['message'], preview['message'])
+                    self.assertNotIn(question, result.text)
+                self.assertEqual(calls, [])
+                self.assertEqual(list(Path(root).glob('*/job.json')), [])
+                question = 'Is exercise effective for depression?'
+                plan = client.post('/v1/plan', json={'question': question}).json()
+                response = client.post('/v1/requests', json={'question': question, 'generate': False})
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json()['research_plan'], plan)
+                service._future.result(timeout=3)
+                self.assertEqual(client.get(response.headers['location']).json()['research_plan'], plan)
+                self.assertEqual(calls, [question])
+
     def test_ingress_origin_precedes_body_validation_and_terminal_send_is_observed(self):
         from medlens import api as api_module
         seen = []
@@ -92,6 +144,7 @@ class HTTPTests(unittest.TestCase):
             job = response.json()
             self.assertEqual(job["status"], "queued")
             self.assertIsNone(job["result"])
+            self.assertIsNone(job["research_plan"])  # No guessing for existing records without a plan.
             self.assertEqual(service.calls[0].question, " Does agent A reduce pain? ")
             self.assertEqual(job["request"]["limit"], 100)
             self.assertEqual(job["request"]["answer_style"], ANSWER_STYLE)
