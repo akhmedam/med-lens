@@ -8,6 +8,10 @@ unverified.
 
 ## Current state
 
+- [Local question planning](question-planning.md) distinguishes focused questions,
+  overviews and ranked lists before admission. Search still uses one candidate
+  query. Multi-query retrieval and ranked synthesis remain open.
+
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.
 - The [Windows Qwen benchmark](windows-local-qwen.md) compares CPU and Vulkan

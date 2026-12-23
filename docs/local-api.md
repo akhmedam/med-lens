@@ -50,7 +50,8 @@ transformations, timings and the unchanged question.
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /health` | `200` for ready/busy; `503` for stopping/unavailable/closed; no model load. |
-| `POST /v1/requests` | `202` accepts one job; `409 service_busy` rejects concurrent work without queueing. |
+| `POST /v1/plan` | `200` returns the [local question plan](question-planning.md). Only `question` is accepted. No job or PubMed request. |
+| `POST /v1/requests` | `202` accepts one job and includes its `research_plan`. `409 service_busy` rejects concurrent work without queueing. |
 | `GET /v1/requests/{request_id}` | `200` returns current/persisted job; `404` for an unknown or invalid ID. |
 | `GET /openapi.json` | Machine-readable request and response schemas. |
 
@@ -66,9 +67,15 @@ be UTF-8 with unique keys, finite numbers and a maximum size of 256 KiB.
 | `generate` | Boolean, default true. False returns search/evidence without Qwen inference. |
 | `answer_style` | Optional constant `source-findings`; omitted means the same policy. `draft` and other values are rejected. |
 
-There is no model/backend selector. Language and topic are not classified and
-no automatic translation is performed. An explicit PubMed expression is
-submitted unchanged; no condition or disease filter is appended.
+The server derives the plan from the question. Clients cannot supply a plan or
+select a backend. Older jobs return `research_plan: null`. MedLens performs no
+automatic translation. An explicit PubMed expression is submitted unchanged
+once the question passes the local scope check.
+
+For `POST /v1/requests`, a detected ambiguity or unsupported request returns
+`422 ambiguous_question` or `422 unsupported_question`. Use `error.message`
+and `error.details.reason` to prompt for a complete revised question. No job
+is created. The preview endpoint returns the same reason in its plan with HTTP 200.
 
 Invalid parameters return `422 invalid_request`, malformed JSON `400`, unsupported
 content type `415`, and an oversized body `413`. These failures allocate no job.

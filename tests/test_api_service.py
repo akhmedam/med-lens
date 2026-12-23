@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from medlens.api_contract import SearchRequest
+from medlens.question_plan import QuestionScopeError, require_plan
 from medlens.mvp import POLICY_ID, policy_snapshot
 from medlens.api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from storage_helpers import directory_link
@@ -39,6 +40,29 @@ class JobServiceTests(unittest.TestCase):
     def finish(self, service):
         # Synchronize on actual executor completion, rather than sleep/poll a job.
         service._future.result(timeout=5)
+
+    def test_clarify_before_admission_even_with_an_override_then_allow_resubmission(self):
+        calls = []
+        def runner(request, output, progress):
+            calls.append(request)
+            return complete(request)
+        service = self.service(runner)
+        for generate in (True, False):
+            with self.assertRaises(QuestionScopeError):
+                service.submit(SearchRequest("Is it effective for depression?", generate=generate,
+                                             pubmed_query="exercise[Title]"))
+        self.assertEqual(calls, [])
+        self.assertEqual(list(service.storage_root.glob("*/job.json")), [])
+        self.assertTrue(service.health()["accepting_requests"])
+        request = SearchRequest("Top 3 lifestyle habits to improve sleep", top_k=7, limit=30)
+        job = service.submit(request)
+        self.finish(service)
+        self.assertEqual(calls, [request])
+        self.assertEqual(job["research_plan"], require_plan(request.question))
+        self.assertEqual(job["research_plan"]["requested_count"], 3)
+        saved = json.loads((service.storage_root / job["request_id"] / "job.json").read_bytes())
+        self.assertEqual(saved["research_plan"], job["research_plan"])
+        self.assertEqual(saved["status"], "succeeded")
 
     def test_one_lane_stays_owned_through_pipeline_complete_and_cleanup(self):
         started, finish_work, cleanup_started, finish_cleanup = (Event() for _ in range(4))

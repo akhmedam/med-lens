@@ -58,14 +58,22 @@ Enter a research question or topic in English. Use `/help`, `/evidence`,
 .venv/bin/medlens --limit 10 --question 'Exercise for depression and depressive symptoms in older adults'
 ```
 
-Start the local API with `.venv/bin/medlens-api`.
+To preview the [research plan](docs/question-planning.md) offline on Windows, run
+
+```powershell
+& .\.venv\Scripts\python.exe -I -m medlens.cli --plan-only --question "What are the top 5 lifestyle habits for improving symptoms of depression?"
+```
+
+The preview shows the requested scope and item limit. Ranked evidence synthesis
+is still in development. Start the local API with `.venv/bin/medlens-api`.
 See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.md).
 
 ## How it works
 
-1. Fetch fresh PubMed titles and abstracts, with up to 100 candidates by default.
-2. Rank article passages with BGE embeddings and return the top ten papers.
-3. Use Qwen3.5-4B through MLX or llama.cpp to select source findings, then check quotation and
+1. Extract the question scope locally. Ask for clarification if a subject is missing.
+2. Fetch fresh PubMed titles and abstracts, with up to 100 candidates by default.
+3. Rank article passages with BGE embeddings and return the top ten papers.
+4. Use Qwen3.5-4B through MLX or llama.cpp to select source findings, then check quotation and
    citation identity. Scientific relevance and completeness still require review.
 
 Unchanged passages reuse cached embeddings. Models, caches, source snapshots and

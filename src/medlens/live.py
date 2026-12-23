@@ -15,6 +15,7 @@ from medlens.ingestion.snapshots import download_snapshot
 from medlens.parsing.dataset import build_dataset
 from medlens.pipeline import run_question, validate_answer_style
 from medlens.pubmed_query import plan_query
+from medlens.question_plan import require_plan
 from medlens.reporting import render_report
 from medlens.retrieval.bge_tokenizer import MODEL_ID, REVISION
 from medlens.retrieval.embeddings import QUERY_INSTRUCTION, query_input
@@ -50,6 +51,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                       client=None, limit=100, pubmed_query=None, generate=True, top_k=10, answer_style='draft',
                       progress=None, release_accelerator=None):
     validate_answer_style(answer_style)
+    research_plan = require_plan(question)
     plan = plan_query(question, pubmed_query)
     if type(limit) is not int or not 1 <= limit <= 300:
         raise ValueError('Live candidate limit must be between 1 and 300')
@@ -60,7 +62,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         raise ValueError('Request output and embedding cache must be disjoint')
     output.mkdir(parents=True, exist_ok=False)
     started = perf_counter()
-    live = {'query_plan': plan, 'candidate_limit': limit, 'fresh_search_complete': False,
+    live = {'research_plan': research_plan, 'query_plan': plan,
+            'candidate_limit': limit, 'fresh_search_complete': False,
             'source': 'PubMed ESearch/EFetch', 'snapshot_directory': str((output/'snapshot').resolve())}
     prep, samples = {}, []
     paths = {key: str((output/key).resolve()) for key in ('dataset', 'windows', 'embeddings')}

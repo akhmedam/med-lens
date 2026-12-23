@@ -1,6 +1,7 @@
 """Render a local, script-free report with explicit source and draft boundaries."""
 
 from html import escape
+import json
 import re
 
 
@@ -27,6 +28,9 @@ def render_report(report):
     scope = report.get('scope', {})
     live = report.get('live')
     if live:
+        if live.get('research_plan'):
+            parts.append('<details><summary>Research plan</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
+                + escape(json.dumps(live['research_plan'], ensure_ascii=False, indent=2)) + '</pre></details>')
         parts.append('<p class="muted">Fresh PubMed candidate search · '
             + escape(str(live.get('fetched_article_count', '?'))) + ' fetched of '
             + escape(str(live.get('total_pubmed_matches', '?'))) + ' reported matches · limit '

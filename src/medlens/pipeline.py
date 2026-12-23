@@ -79,7 +79,7 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
     info = tokenizer_identity(tokenizer) if search_tokenizer_info is None else search_tokenizer_info
     implementation = {name: hashlib.sha256(Path(__file__).parent.joinpath(name).read_bytes()).hexdigest()
         for name in ("pipeline.py", "reporting.py", "corpus.py", "pmc.py", "dates.py", "live.py", "pubmed_query.py", "retrieval/dense.py", "retrieval/embeddings.py",
-            "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
+            "question_plan.py", "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
             "inference/llama.py", "inference/llama_server.py",
             "generation/compact.py", "generation/context.py",
