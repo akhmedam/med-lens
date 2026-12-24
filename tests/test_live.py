@@ -1,10 +1,12 @@
 """Fresh source membership, cache reuse and failure isolation across complete requests."""
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs
 
 from medlens.live import run_live_question
 from medlens.pubmed_query import plan_query
@@ -46,10 +48,60 @@ class LiveTests(unittest.TestCase):
     def run_request(self,name,events,**kwargs):
         client,_,transport=make_client(events)
         self.transport=transport
-        return run_live_question(QUESTION,self.root/name,self.root/'cache',client=client,
+        return run_live_question(kwargs.pop('question', QUESTION),self.root/name,self.root/'cache',client=client,
             tokenizer_loader=lambda:(self.tokenizer,INFO),encoder_info=Encoder().info,
             encoder_factory=self.factory,answer_tokenizer_loader=AnswerTokenizer,
             runtime_factory=self.runtime_factory,release_accelerator=lambda:self.loads.append('release'),**kwargs)
+
+    def test_only_search_terms_reach_pubmed_and_original_question_reaches_local_ranking(self):
+        question = '  What are the top 5 lifestyle habits for improving symptoms of depression?  '
+        encoded = []
+        class RecordingEncoder(Encoder):
+            def encode_queries(self, texts):
+                encoded.extend(texts)
+                return super().encode_queries(texts)
+        self.factory = RecordingEncoder
+        no_generation = Mock(side_effect=AssertionError('no language model'))
+        no_generation.identity = {'engine': 'disabled'}
+        self.runtime_factory = no_generation
+        with patch('socket.socket', side_effect=AssertionError('unexpected network')):
+            result = self.run_request('broad', [search_json(['1'], 1), search_json(['1'], 1), xml()],
+                                      question=question, limit=10, generate=False)
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(encoded, [question])
+        no_generation.assert_not_called()
+        calls = [parse_qs(request.data.decode()) for _, request, _ in self.transport.calls]
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([row['term'][0] for row in calls[:2]], [
+            'lifestyle habits symptoms of depression',
+            '(lifestyle habits symptoms of depression) AND (systematic[sb] OR meta-analysis[pt])'])
+        self.assertEqual([row['retmax'][0] for row in calls[:2]], ['7', '3'])
+        self.assertEqual(calls[2]['id'], ['1'])
+        live = result['live']
+        self.assertEqual(live['fetched_article_count'], 1)
+        self.assertIsNone(live['total_pubmed_matches'])
+        plan = live['search_plan']
+        self.assertEqual([q['returned_count'] for q in plan['queries']], [1, 1])
+        self.assertEqual([q['query_translation'] for q in plan['queries']], ['translated query'] * 2)
+        self.assertEqual(plan['budget']['http_attempts'], 3)
+        self.assertLessEqual(plan['budget']['work_seconds_after_search'], plan['budget']['work_seconds_before_search'])
+        self.assertIn('meta-analysis[pt]', (self.root/'broad/report.html').read_text(encoding='utf-8'))
+
+    def test_expired_worker_deadline_prevents_any_pubmed_request(self):
+        with patch.dict(os.environ, {'MEDLENS_REQUEST_WORK_DEADLINE': '0'}):
+            report = self.run_request('late', [], question='Overview of sleep', generate=False)
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['stage'], 'pubmed-download')
+        self.assertFalse(report['live']['fresh_search_complete'])
+        self.assertEqual(self.transport.calls, [])
+
+    def test_unavailable_second_window_is_not_an_abstention(self):
+        report = self.run_request('partial', [search_json(['1'], 1), PubMedError('failure')],
+                                  question='Top 5 habits for sleep')
+        self.assertEqual(report['status'], 'failed')
+        self.assertFalse(report['live']['fresh_search_complete'])
+        self.assertEqual(len(self.transport.calls), 2)
+        self.assertNotIn('qwen', self.loads)
 
     def test_scope_problem_stops_before_files_network_tokenizers_or_weights(self):
         client, _, transport = make_client([])
@@ -69,6 +121,7 @@ class LiveTests(unittest.TestCase):
         live = result['live']
         self.assertEqual(live['research_plan'], require_plan(QUESTION))
         self.assertEqual(live['query_plan']['submitted_query'], override)
+        self.assertEqual(parse_qs(self.transport.calls[0][1].data.decode())['term'], [override])
         saved = json.loads((self.root/'planned/run.json').read_bytes())
         self.assertEqual(saved['live']['research_plan'], live['research_plan'])
         self.assertIn('Research plan', (self.root/'planned/report.html').read_text(encoding="utf-8"))

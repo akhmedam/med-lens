@@ -33,7 +33,7 @@ jobs:
         run: |
           $env:PYTHONPATH = "$PWD\src;$PWD\tests"
           python -m unittest -v test_request_worker test_process_memory test_api_service test_vector_cache test_mvp test_llama_runtime test_api_backend `
-            test_windows_setup test_verify_source_run test_question_plan `
+            test_windows_setup test_verify_source_run test_question_plan test_search_plan test_bounded_snapshots `
             test_cli.CLISessionTests.test_ambiguous_question_reprompts_without_submitting_or_reusing_it `
             test_cli.CLIStartupTests.test_plan_only_and_one_shot_clarification_need_no_service `
             test_cli.CLISessionTests.test_ctrl_c_requests_cancellation_and_waits_for_confirmed_cleanup
@@ -77,8 +77,11 @@ jobs:
           python -I - <<'PY'
           from importlib.resources import files
           import medlens
+          from medlens.search_plan import preview_search
 
           assert "site-packages" in medlens.__file__, medlens.__file__
+          plan = preview_search("Top 5 lifestyle habits for improving sleep", limit=10)
+          assert [row["candidate_limit"] for row in plan["search_plan"]["queries"]] == [7, 3]
           for name in ("annotation.html", "biomedical_annotation.html", "confirmation_annotation.html"):
               assert (files("medlens.evaluation") / name).is_file(), name
           PY

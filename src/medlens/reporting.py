@@ -31,11 +31,26 @@ def render_report(report):
         if live.get('research_plan'):
             parts.append('<details><summary>Research plan</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
                 + escape(json.dumps(live['research_plan'], ensure_ascii=False, indent=2)) + '</pre></details>')
+        matches = live.get('total_pubmed_matches')
         parts.append('<p class="muted">Fresh PubMed candidate search · '
-            + escape(str(live.get('fetched_article_count', '?'))) + ' fetched of '
-            + escape(str(live.get('total_pubmed_matches', '?'))) + ' reported matches · limit '
-            + escape(str(live['candidate_limit'])) + '. English biomedical questions; relevance and answer quality require separate human evaluation.</p>')
-        parts.append('<p>PubMed query: <code>' + escape(live['query_plan']['submitted_query']) + '</code></p>')
+            + escape(str(live.get('fetched_article_count', '?'))) + ' fetched'
+            + (' of ' + escape(str(matches)) + ' reported matches' if matches is not None else '')
+            + ' · limit ' + escape(str(live['candidate_limit']))
+            + '. English biomedical questions; relevance and answer quality require separate human evaluation.</p>')
+        if live.get('search_plan'):
+            parts.append('<h2>PubMed search plan</h2><ol>')
+            for row in live['search_plan']['queries']:
+                parts.append('<li>' + escape(row['purpose'].replace('_', ' ')) + ' · limit '
+                    + escape(str(row['candidate_limit'])) + ' · <code>' + escape(row['term']) + '</code>')
+                if 'total_count' in row:
+                    parts.append(' · ' + escape(str(row['returned_count'])) + ' of '
+                        + escape(str(row['total_count'])) + ' matches')
+                parts.append('</li>')
+            parts.append('</ol><details><summary>Constraints and shared budget</summary>'
+                + '<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
+                + escape(json.dumps(live['search_plan'], ensure_ascii=False, indent=2)) + '</pre></details>')
+        else:
+            parts.append('<p>PubMed query: <code>' + escape(live['query_plan']['submitted_query']) + '</code></p>')
         if not live.get('fresh_search_complete'):
             parts.append('<p>Fresh source download has not completed successfully.</p>')
     else:

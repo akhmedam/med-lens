@@ -152,7 +152,8 @@ class AnswerStyleTests(unittest.TestCase):
     def test_live_request_forwards_style_and_empty_search_records_it_without_loading(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); module = guarded_module(); instance = runtime()
-            client, _, _ = make_client([search_json(['1'], 1), xml(body='A fictional complete finding.')])
+            client, _, _ = make_client([search_json(['1'], 1), search_json([], 0),
+                                        xml(body='A fictional complete finding.')])
             with patch.dict(sys.modules, {MODULE: module}):
                 report = run_live_question('Question?', root/'one', root/'cache', client=client,
                     tokenizer_loader=lambda: (BgeTokenizer(), INFO), encoder_info=LiveEncoder().info,
@@ -162,7 +163,7 @@ class AnswerStyleTests(unittest.TestCase):
             self.assertEqual(report['answer_style'], 'source-findings')
             self.assertEqual(module.generate_source_findings_answer.call_count, 1)
             self.assertEqual(set(module.generate_source_findings_answer.call_args.kwargs['source_articles']), {'1'})
-            client, _, _ = make_client([search_json([], 0)])
+            client, _, _ = make_client([search_json([], 0), search_json([], 0)])
             forbidden = Mock(side_effect=AssertionError('Empty request must not load weights'))
             empty = run_live_question('Question?', root/'empty', root/'cache', client=client,
                 tokenizer_loader=lambda: (BgeTokenizer(), INFO), encoder_info={}, encoder_factory=forbidden,

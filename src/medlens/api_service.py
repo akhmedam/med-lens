@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from .api_contract import SearchRequest, public_report
 from .question_plan import require_plan
+from .search_plan import plan_search
 from .mvp import policy_snapshot
 from .request_deadline import RequestBudget
 from .storage import is_link
@@ -177,6 +178,7 @@ class JobService:
         # Direct dataclass construction must not bypass the public input contract.
         request = SearchRequest.from_payload(asdict(request))
         research_plan = require_plan(request.question)
+        search_plan = plan_search(research_plan, limit=request.limit, override=request.pubmed_query)
         with self._lock:
             if self._closing or self._closed or self._unavailable:
                 raise ServiceUnavailable("Search service is unavailable.")
@@ -185,7 +187,7 @@ class JobService:
             request_id = uuid4().hex
             created = _now()
             job = {"schema_version": 1, "mvp_policy": self._policy_snapshot(), "research_plan": research_plan,
-                "request_id": request_id, "status": "queued",
+                "request_id": request_id, "status": "queued", "search_plan": search_plan,
                 "stage": "queued", "created_at": created, "started_at": None,
                 "updated_at": created, "finished_at": None, "request": asdict(request),
                 "result": None, "error": None,

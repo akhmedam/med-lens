@@ -4,18 +4,19 @@ from datetime import datetime, timezone
 import gc
 from importlib.metadata import version
 import json
+import os
 from pathlib import Path
 import sys
-from time import perf_counter
+from time import monotonic, perf_counter
 
 from medlens.generation.context import digest, source_section
 from medlens.inference.memory import peak_rss_bytes
 from medlens.ingestion.pubmed import PubMedClient
-from medlens.ingestion.snapshots import download_snapshot
+from medlens.ingestion.snapshots import download_searches
 from medlens.parsing.dataset import build_dataset
 from medlens.pipeline import run_question, validate_answer_style
-from medlens.pubmed_query import plan_query
 from medlens.question_plan import require_plan
+from medlens.search_plan import BATCH_SIZE, WORK_SECONDS, plan_search, primary_query_plan
 from medlens.reporting import render_report
 from medlens.retrieval.bge_tokenizer import MODEL_ID, REVISION
 from medlens.retrieval.embeddings import QUERY_INSTRUCTION, query_input
@@ -50,11 +51,11 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                       encoder_factory, answer_tokenizer_loader, runtime_factory,
                       client=None, limit=100, pubmed_query=None, generate=True, top_k=10, answer_style='draft',
                       progress=None, release_accelerator=None):
+    work_deadline = float(os.environ.get("MEDLENS_REQUEST_WORK_DEADLINE", monotonic() + WORK_SECONDS))
     validate_answer_style(answer_style)
     research_plan = require_plan(question)
-    plan = plan_query(question, pubmed_query)
-    if type(limit) is not int or not 1 <= limit <= 300:
-        raise ValueError('Live candidate limit must be between 1 and 300')
+    search_plan = plan_search(research_plan, limit=limit, override=pubmed_query)
+    plan = primary_query_plan(question, pubmed_query, search_plan)
     if type(top_k) is not int or not 1 <= top_k <= 10 or type(generate) is not bool:
         raise ValueError('Invalid top-k or generation flag')
     output, cache_root = Path(output), Path(cache_root)
@@ -62,7 +63,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         raise ValueError('Request output and embedding cache must be disjoint')
     output.mkdir(parents=True, exist_ok=False)
     started = perf_counter()
-    live = {'research_plan': research_plan, 'query_plan': plan,
+    live = {'research_plan': research_plan, 'query_plan': plan, 'search_plan': search_plan,
             'candidate_limit': limit, 'fresh_search_complete': False,
             'source': 'PubMed ESearch/EFetch', 'snapshot_directory': str((output/'snapshot').resolve())}
     prep, samples = {}, []
@@ -92,6 +93,18 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         try:return call()
         finally:prep[name+'_seconds'] = perf_counter()-tick
 
+    def download():
+        transport = client if client is not None else PubMedClient()
+        budget = search_plan['budget']
+        windows = [(row['term'], row['candidate_limit']) for row in search_plan['queries']]
+        remaining = max(0.0, work_deadline - monotonic())
+        budget['work_seconds_before_search'] = remaining
+        try:
+            with transport.request_window(seconds=remaining, max_attempts=budget['max_http_attempts']):
+                return download_searches(transport, windows, output/'snapshot', limit=limit, batch_size=BATCH_SIZE)
+        finally:
+            budget['work_seconds_after_search'] = max(0.0, work_deadline - monotonic())
+
     def release():
         gc.collect()
         if release_accelerator:release_accelerator()
@@ -120,8 +133,11 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         tokenizer, info = measure('bge_tokenizer_load', tokenizer_loader)
         query_input(tokenizer, question)  # Reject oversized query before network I/O.
         stage('pubmed-download')
-        sm = measure('pubmed_download', lambda: download_snapshot(client or PubMedClient(),
-            plan['submitted_query'], output/'snapshot', limit=limit, batch_size=200))
+        sm = measure('pubmed_download', download)
+        for row, result in zip(search_plan['queries'], sm.get('searches', [sm]), strict=True):
+            row.update(total_count=result['total_count'], returned_count=len(result['pmids']),
+                       query_translation=result['query_translation'])
+        search_plan['budget']['http_attempts'] = sum(r['attempts'] for r in sm['responses'])
         live.update(fresh_search_complete=True, snapshot_id=sm['snapshot_id'],
             query_translation=sm['query_translation'], total_pubmed_matches=sm['total_count'],
             fetched_article_count=len(sm['pmids']), retrieved_started_at=sm['started_at'],
