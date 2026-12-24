@@ -48,7 +48,9 @@ def build_dataset(snapshot_dir: Path, output: Path) -> dict[str, Any]:
     if json.loads(source_bytes) != source:
         raise DatasetError("Source manifest changed while it was being read")
     by_pmid = {}
-    for entry in source["responses"][1:]:
+    for entry in source["responses"]:
+        if entry["endpoint"] != "efetch.fcgi":
+            continue
         try:
             articles = parse_pubmed_xml(snapshot.responses[entry["file"]],
                 source_file=entry["file"], snapshot_id=source["snapshot_id"],
@@ -113,7 +115,7 @@ def load_dataset(directory: Path) -> LoadedDataset:
         if (len(rows) != manifest["article_count"] or ids != manifest["pmids"]
             or len(set(ids)) != len(ids)):
             raise DatasetError("Parsed record count or order mismatch")
-        responses = {r["file"]: r for r in source["responses"][1:]}
+        responses = {r["file"]: r for r in source["responses"] if r["endpoint"] == "efetch.fcgi"}
         for row in rows:
             provenance = row["provenance"]
             response = responses[provenance["source_file"]]
