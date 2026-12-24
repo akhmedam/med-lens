@@ -50,8 +50,8 @@ transformations, timings and the unchanged question.
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /health` | `200` for ready/busy; `503` for stopping/unavailable/closed; no model load. |
-| `POST /v1/plan` | `200` returns the [local question plan](question-planning.md). Only `question` is accepted. No job or PubMed request. |
-| `POST /v1/requests` | `202` accepts one job and includes its `research_plan`. `409 service_busy` rejects concurrent work without queueing. |
+| `POST /v1/plan` | `200` returns the [local question plan](question-planning.md) with a `search_plan`. Accepts `question` and optional `limit` and `pubmed_query`. No job or PubMed request. |
+| `POST /v1/requests` | `202` accepts one job with its `research_plan` and `search_plan`. `409 service_busy` rejects concurrent work without queueing. |
 | `GET /v1/requests/{request_id}` | `200` returns current/persisted job; `404` for an unknown or invalid ID. |
 | `GET /openapi.json` | Machine-readable request and response schemas. |
 
@@ -71,6 +71,13 @@ The server derives the plan from the question. Clients cannot supply a plan or
 select a backend. Older jobs return `research_plan: null`. MedLens performs no
 automatic translation. An explicit PubMed expression is submitted unchanged
 once the question passes the local scope check.
+
+The [search plan](pubmed-search-plan.md) contains `queries` and a shared
+`budget`. It is null for a non-ready preview and for jobs predating this
+field. After retrieval, `result.search.search_plan` also includes individual
+match counts, translations and timing. For multiple queries, read
+`fetched_article_count` for the combined window. There is no aggregate
+`total_pubmed_matches` or `query_translation` for overlapping searches.
 
 For `POST /v1/requests`, a detected ambiguity or unsupported request returns
 `422 ambiguous_question` or `422 unsupported_question`. Use `error.message`

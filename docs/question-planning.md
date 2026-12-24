@@ -10,7 +10,7 @@ $question = 'What are the top 5 lifestyle habits for improving symptoms of depre
 ```
 
 With the [local API](local-api.md) running, the same preview is available over
-loopback. Send only the question.
+loopback. Send the question and optionally set `limit` or `pubmed_query`.
 
 ```powershell
 $body = @{question = $question} | ConvertTo-Json
@@ -70,14 +70,12 @@ question if needed. No automatic translation or clinical inference is involved.
 
 ## From preview to search
 
-Accepted jobs save the server-derived `research_plan`. The private live report
-includes `live.research_plan` alongside `live.query_plan`, which records the
-actual PubMed expression and lexical transformations. The local HTML report
-includes an expandable research plan. Earlier jobs retain their original data.
+The preview adds a [search plan](pubmed-search-plan.md) for a ready question.
+Accepted jobs save `research_plan` and `search_plan` separately. The private
+live report also retains `live.query_plan` for the primary expression and its
+transformations. The HTML report displays both plans. Earlier jobs retain their
+original data.
 
-Only preview is entirely offline. Starting a live search sends the search
-expression to PubMed. The current single-query system may keep presentation
-words or omit a follow-up phrase in that expression. Explicit PubMed overrides
-remain verbatim. Planning a ranked list does not yet produce a ranked synthesis.
-The current answer pipeline still selects quotations subject to its existing
-evidence checks and limitations.
+Only preview is entirely offline. A live search sends one or two expressions
+to PubMed. Local ranking and quotation selection receive the original question.
+Ranked synthesis remains in development.

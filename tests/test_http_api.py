@@ -66,8 +66,14 @@ class HTTPTests(unittest.TestCase):
             plan = response.json()
             self.assertEqual(plan['requested_count'], 5)
             self.assertEqual(plan['count_policy'], 'upper_bound')
+            self.assertEqual([q['candidate_limit'] for q in plan['search_plan']['queries']], [70, 30])
+            manual = client.post('/v1/plan', json={'question': question, 'pubmed_query': ' sleep[Title] ', 'limit': 8})
+            planned = manual.json()['search_plan']['queries']
+            self.assertEqual([(row['term'], row['candidate_limit']) for row in planned], [(' sleep[Title] ', 8)])
             for path in ('/v1/requests', '/v1/plan'):
                 data = {'question': question, 'research_plan': plan}
+                self.assertEqual(client.post(path, json=data).status_code, 422)
+                data = {'question': question, 'search_plan': plan['search_plan']}
                 self.assertEqual(client.post(path, json=data).status_code, 422)
             for data in ({'question': question, 'generate': True}, {'question': 'x\ny'}, {'question': 2}):
                 self.assertEqual(client.post('/v1/plan', json=data).status_code, 422)
@@ -88,6 +94,7 @@ class HTTPTests(unittest.TestCase):
                                          ('Should I take aspirin?', 'unsupported')):
                     preview = client.post('/v1/plan', json={'question': question}).json()
                     self.assertEqual(preview['status'], status)
+                    self.assertIsNone(preview['search_plan'])
                     result = client.post('/v1/requests', json={'question': question,
                         'pubmed_query': 'intervention[Title]', 'generate': False})
                     self.assertEqual(result.status_code, 422)
@@ -102,6 +109,7 @@ class HTTPTests(unittest.TestCase):
                 plan = client.post('/v1/plan', json={'question': question}).json()
                 response = client.post('/v1/requests', json={'question': question, 'generate': False})
                 self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json()['search_plan'], plan.pop('search_plan'))
                 self.assertEqual(response.json()['research_plan'], plan)
                 service._future.result(timeout=3)
                 self.assertEqual(client.get(response.headers['location']).json()['research_plan'], plan)

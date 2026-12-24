@@ -6,6 +6,7 @@ import json
 import math
 import time
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -121,6 +122,33 @@ class PubMedClient:
         self.config = config or ClientConfig()
         self._opener, self._sleep, self._clock = opener, sleep, monotonic
         self._next_request = 0.0
+        self._deadline = None
+        self._attempts_left = None
+
+    @contextmanager
+    def request_window(self, *, seconds: float, max_attempts: int):
+        """One shared allowance for every search, fetch, cooldown and retry."""
+        if self._deadline is not None:
+            raise RuntimeError("Cannot reset an active PubMed request window")
+        if not math.isfinite(seconds) or type(max_attempts) is not int or max_attempts < 1:
+            raise ValueError("Invalid PubMed request window")
+        self._deadline = self._clock() + seconds
+        self._attempts_left = max_attempts
+        try:
+            yield
+        finally:
+            self._deadline = self._attempts_left = None
+
+    def _check_window(self, diagnostics, wait=0.0):
+        if self._attempts_left == 0:
+            raise PubMedError("Shared PubMed attempt limit exhausted", transport_diagnostics=diagnostics)
+        if self._deadline is not None:
+            remaining = self._deadline - self._clock()
+            if remaining <= wait:
+                raise PubMedError("Insufficient shared time for another PubMed attempt",
+                                  transport_diagnostics=diagnostics)
+            return min(self.config.timeout, remaining)
+        return self.config.timeout
 
     def search(self, query: str, limit: int = 30) -> RawResponse:
         if not isinstance(query, str) or not query.strip():
@@ -150,13 +178,17 @@ class PubMedClient:
         for attempt in range(1, self.config.max_attempts + 1):
             wait = self._next_request - self._clock()
             if wait > 0:
+                self._check_window(diagnostics, wait)
                 self._sleep(wait)
+            timeout = self._check_window(diagnostics)
+            if self._attempts_left is not None:
+                self._attempts_left -= 1
             self._next_request = self._clock() + 1 / self.config.requests_per_second
             retry_after = None
             started = self._clock()
             stage = "open-response"
             try:
-                with self._opener(request, timeout=self.config.timeout) as response:
+                with self._opener(request, timeout=timeout) as response:
                     stage = "read-response"
                     body = response.read(MAX_RESPONSE_BYTES + 1)
                     if not body or len(body) > MAX_RESPONSE_BYTES:
@@ -198,6 +230,7 @@ class PubMedClient:
             if delay > self.config.max_retry_wait:
                 raise PubMedError(f"{endpoint}: retry wait exceeds configured budget; try later",
                     transport_diagnostics=diagnostics)
+            self._check_window(diagnostics, delay)
             self._sleep(delay)
         raise AssertionError("unreachable")
 

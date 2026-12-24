@@ -158,6 +158,22 @@ print('stdlib-only')
 
 
 class PublicReportTests(unittest.TestCase):
+    def test_search_plan_exposes_constraints_and_budget_without_internal_diagnostics(self):
+        report = fixture()
+        report['live']['search_plan'] = {
+            'schema_version': 1, 'secret': SECRET,
+            'budget': {'work_seconds': 175.0, 'http_attempts': 3, 'log': PRIVATE},
+            'queries': [{'term': 'exercise adults over 65', 'purpose': 'topic', 'candidate_limit': 70,
+                'returned_count': 4, 'total_count': 4, 'query_translation': 'translation',
+                'preserved_constraints': [{'kind': 'age', 'char_start': 16, 'char_end': 23,
+                                           'text': 'over 65', 'debug': SECRET}],
+                'transport_diagnostics': [SECRET]}]}
+        plan = public_report(report)['search']['search_plan']
+        self.assertNotIn(SECRET, json.dumps(plan))
+        self.assertEqual(plan['budget'], {'work_seconds': 175.0, 'http_attempts': 3})
+        self.assertEqual(plan['queries'][0]['preserved_constraints'][0]['text'], 'over 65')
+        self.assertEqual(plan['queries'][0]['query_translation'], 'translation')
+
     def test_source_findings_keep_quotes_spans_cautions_without_private_artifacts(self):
         raw = fixture(); before = deepcopy(raw)
         result = public_report(raw)

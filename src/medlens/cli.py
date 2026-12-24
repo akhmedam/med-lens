@@ -15,7 +15,8 @@ from .api_backend import make_local_runner
 from .api_contract import RequestValidationError, SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from .cli_output import render_evidence, render_result, safe_text
-from .question_plan import QuestionScopeError, plan_question, require_plan
+from .question_plan import QuestionScopeError, require_plan
+from .search_plan import preview_search
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   add_backend_arguments, select_backend)
 
@@ -239,7 +240,7 @@ def main(argv=None):
         if args.question is None:
             parser.error('--plan-only requires --question')
         try:
-            plan = plan_question(args.question)
+            plan = preview_search(args.question, limit=args.limit, pubmed_query=args.pubmed_query)
         except ValueError as exc:
             parser.error(safe_text(str(exc)))
         print(json.dumps(plan, ensure_ascii=False, indent=2))

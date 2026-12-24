@@ -9,8 +9,9 @@ unverified.
 ## Current state
 
 - [Local question planning](question-planning.md) distinguishes focused questions,
-  overviews and ranked lists before admission. Search still uses one candidate
-  query. Multi-query retrieval and ranked synthesis remain open.
+  overviews and ranked lists before admission. [PubMed searches](pubmed-search-plan.md)
+  share a candidate limit and a single deadline. Source-status checks, coverage
+  handling and ranked synthesis remain open.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.

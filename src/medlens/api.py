@@ -17,7 +17,8 @@ from .api_contract import SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
 from .request_deadline import REQUEST_TIMEOUT_SECONDS, REQUEST_DELIVERY_RESERVE_SECONDS
 from .pubmed_query import MAX_OVERRIDE_CHARS, MAX_QUESTION_CHARS
-from .question_plan import QuestionScopeError, plan_question
+from .question_plan import QuestionScopeError
+from .search_plan import preview_search
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
@@ -28,12 +29,12 @@ class PlanBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS,
         description="English biomedical research question, preserved verbatim.")
-
-
-class SearchBody(PlanBody):
     pubmed_query: str | None = Field(default=None, min_length=1, max_length=MAX_OVERRIDE_CHARS,
         description="Optional exact PubMed expression; no implicit topic filter.")
     limit: int = Field(default=DEFAULT_CANDIDATE_LIMIT, ge=MIN_CANDIDATE_LIMIT, le=MAX_CANDIDATE_LIMIT)
+
+
+class SearchBody(PlanBody):
     top_k: int = Field(default=DEFAULT_TOP_K, ge=MIN_TOP_K, le=MAX_TOP_K)
     generate: bool = True
     answer_style: Literal["source-findings"] = ANSWER_STYLE
@@ -66,6 +67,8 @@ class JobResponse(BaseModel):
     request: StoredSearchBody
     research_plan: dict | None = Field(default=None,
         description="Local question scope at admission. Older jobs have no saved plan.")
+    search_plan: dict | None = Field(default=None,
+        description="Planned PubMed expressions and shared limits at admission.")
     mvp_policy: dict | None = Field(default=None,
         description="Frozen application policy for this job; null for jobs predating policy records.")
     result: dict | None = None
@@ -127,8 +130,8 @@ async def _request_body(request, *, preview=False):
         return None, _error(400, "invalid_json", "Use valid UTF-8 JSON with unique keys and finite numbers.")
     try:
         if preview:
-            question = PlanBody.model_validate(value).question
-            return await run_in_threadpool(plan_question, question), None
+            body = PlanBody.model_validate(value)
+            return await run_in_threadpool(preview_search, **body.model_dump()), None
         body = SearchBody.model_validate(value)
         return SearchRequest.from_payload(body.model_dump()), None
     except ValidationError as exc:

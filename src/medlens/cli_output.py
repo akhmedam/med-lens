@@ -154,6 +154,17 @@ def render_result(job):
             counts.append(label + str(count))
     if counts:
         lines.append("PubMed: " + ", ".join(counts))
+    plan = _mapping(search.get("search_plan"))
+    budget = _mapping(plan.get("budget"))
+    if type(budget.get("work_seconds")) in {int, float} and type(budget.get("candidate_limit")) is int:
+        lines.append(f"Общий бюджет работы — {budget['work_seconds']:g} с, "
+                     f"до {budget['candidate_limit']} статей.")
+    for query in _rows(plan.get("queries")):
+        term = safe_text(query.get("term") or "")
+        purpose = safe_text(query.get("purpose") or "").replace("_", " ")
+        limit = query.get("candidate_limit")
+        if term and type(limit) is int:
+            lines.append(f"  {purpose} (до {limit}) — {term}")
     lines.extend(["", *_answer_lines(_mapping(result.get("answer"))), "",
                   *_article_lines(_rows(result.get("articles")))])
     evidence = _rows(result.get("evidence"))

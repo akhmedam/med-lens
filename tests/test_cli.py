@@ -307,6 +307,16 @@ class CLIStartupTests(unittest.TestCase):
                 plan = json.loads(stream.getvalue())
                 self.assertEqual(plan['question'], question)
                 self.assertEqual(plan['status'], status)
+                if code == 0:
+                    self.assertEqual([q['candidate_limit'] for q in plan['search_plan']['queries']], [70, 30])
+                else:
+                    self.assertIsNone(plan['search_plan'])
+            stream = io.StringIO()
+            with redirect_stdout(stream):
+                self.assertEqual(cli.main(['--plan-only', '--question', 'Overview of sleep',
+                    '--pubmed-query', '  sleep[Title]  ', '--limit', '8']), 0)
+            planned = json.loads(stream.getvalue())['search_plan']['queries']
+            self.assertEqual([(row['term'], row['candidate_limit']) for row in planned], [('  sleep[Title]  ', 8)])
             for flags in (['--plan-only'], ['--question', 'Is it effective for depression?', '--search-only']):
                 with self.assertRaises(SystemExit) as caught, redirect_stderr(io.StringIO()):
                     cli.main(flags)

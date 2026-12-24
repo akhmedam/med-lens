@@ -273,6 +273,32 @@ def _query_plan(source):
     return public
 
 
+def _search_plan(source):
+    """Project only planned terms, literal constraints and public budget counters."""
+    budget = {}
+    source_budget = _mapping(source.get('budget'))
+    _numbers(source_budget, budget, ('candidate_limit', 'max_search_requests', 'max_fetch_requests',
+             'max_http_attempts', 'http_attempts'), integer=True, nonnegative=True)
+    _numbers(source_budget, budget, ('timeout_seconds', 'work_seconds', 'work_seconds_before_search',
+             'work_seconds_after_search'), nonnegative=True)
+    public = {'queries': [], 'budget': budget}
+    _numbers(source, public, ('schema_version',), integer=True, nonnegative=True)
+    for row in _dicts(source.get('queries')):
+        item = {}
+        _texts(row, item, ('purpose',), metadata=True)
+        _texts(row, item, ('term', 'query_translation'), nullable=True)
+        _numbers(row, item, ('candidate_limit', 'total_count', 'returned_count'), integer=True, nonnegative=True)
+        for key in ('preserved_constraints', 'local_only_constraints'):
+            item[key] = []
+            for cue in _dicts(row.get(key)):
+                span = _span(cue)
+                _texts(cue, span, ('kind',), metadata=True)
+                _texts(cue, span, ('text',))
+                item[key].append(span)
+        public['queries'].append(item)
+    return public
+
+
 def _search(source):
     public = {}
     _texts(source, public, ('source', 'snapshot_id', 'dataset_id', 'retrieved_started_at',
@@ -282,6 +308,8 @@ def _search(source):
     _numbers(source, public, ('candidate_limit', 'total_pubmed_matches', 'fetched_article_count'), integer=True, nonnegative=True)
     if isinstance(source.get('query_plan'), dict):
         public['query_plan'] = _query_plan(source['query_plan'])
+    if isinstance(source.get('search_plan'), dict):
+        public['search_plan'] = _search_plan(source['search_plan'])
     return public
 
 
