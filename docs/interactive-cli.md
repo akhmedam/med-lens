@@ -26,6 +26,11 @@ network connection. Exit code 0 means ready and 2 means clarification is needed,
 the request is unsupported or input is invalid. Interactive mode prompts again
 when a question needs clarification. Submit the full revised question.
 
+The preview includes [planned PubMed terms](pubmed-search-plan.md). Use
+`--limit 10` to see a typical broad question split into seven topic matches
+and three review matches. A `--pubmed-query` override uses one search. The
+same flags work with `--plan-only` for offline inspection.
+
 Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
 `medlens-mvp-source-findings-v3` for MLX and `medlens-llama-source-findings-v1`
