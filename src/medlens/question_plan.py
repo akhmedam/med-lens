@@ -88,7 +88,9 @@ def _constraints(question, text):
 _OPENER = re.compile(
     r"\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:(?:what|which)\s+(?:are\s+|is\s+)?|"
     r"(?:give|show|tell)\s+(?:me\s+)?|"
-    r"(?P<list>list|name|suggest|identify|provide)\s+)?(?:some of\s+)?(?:the\s+)?", re.I)
+    r"(?P<list>list|name|suggest|identify|provide)\s+)?(?:some of\s+)?"
+    r"(?:(?:a\s+)?(?P<ranked>ranked\s+)?list\s+of\s+)?(?:the\s+)?"
+    r"(?:(?:some|a)\s+(?=top\b))?", re.I)
 _LIST = re.compile(
     rf"(?:(?P<rank>top|best|ranked)\b(?:\s+|[-‐‑–])?|(?P<limit>up to|at most)\s+)?"
     rf"(?P<count>-?{_NUMBER})?(?P<range>\s*(?:-|–|to|or|and|\.)\s*{_NUMBER})?"
@@ -119,13 +121,15 @@ _EFFECT = re.compile(r"(?:what (?:is|are) )?(?:the )?(?:effects?|impact|influenc
 def _presentation(text, start, end):
     """Return intent, content start, requested maximum and an optional problem."""
     overview = _OVERVIEW.match(text, start, end)
-    if overview:
-        return "overview", overview.end(), None, None
+    rank = re.compile(r"(?:rank|order)\s+(?:the\s+)?", re.I).match(text, start, end)
+    preamble = overview or rank
+    if preamble:
+        start = preamble.end()
     opener = _OPENER.match(text, start, end)
     cursor = opener.end()
     marker = _LIST.match(text, cursor, end)
     if marker and marker.end() > cursor:
-        ranked = bool(marker["rank"] or marker["quality"])
+        ranked = bool(rank or marker["rank"] or marker["quality"] or opener["ranked"])
         raw = marker["count"]
         remainder = text[marker.end():end].lstrip()
         if not ranked and re.match(r"(?:mg|mcg|g|ml|iu|weeks?|years?|months?|days?)\b", remainder, re.I):
@@ -139,12 +143,14 @@ def _presentation(text, start, end):
             count = _NUMBERS[raw.lower()] if raw and raw.isalpha() else int(raw) if raw else None
             if count == 0:
                 return intent, marker.end(), None, "unclear_count"
-            return intent, marker.end(), count, None
+            list_of = re.compile(r"\s+list\s+of\s+", re.I).match(text, marker.end(), end)
+            return intent, list_of.end() if list_of else marker.end(), count, None
+    if preamble:
+        return "ranked_list" if rank else "overview", start, None, None
+    if opener["ranked"]:
+        return "ranked_list", cursor, None, None
     if opener["list"]:
         return "overview", cursor, None, None
-    rank = re.match(r"(?:rank|order)\s+(?:the\s+)?", text[start:end], re.I)
-    if rank:
-        return "ranked_list", start + rank.end(), None, None
     return None, start, None, None
 
 
