@@ -79,6 +79,19 @@ match counts, translations and timing. For multiple queries, read
 `fetched_article_count` for the combined window. There is no aggregate
 `total_pubmed_matches` or `query_translation` for overlapping searches.
 
+Read [source status and coverage](source-integrity.md) in `result.search`.
+Each query reports its one-based `query_index` and execution status. Successful
+queries distinguish `limit_reached` from `truncated`. Each entry in `sources`
+has a PMID, `occurrences` with original ranks, version identifiers, editorial
+flags, eligibility and links for inspection. The ranked `result.articles` list
+can be shorter than this inventory.
+
+A job can succeed with `coverage.status` set to `partial`. In that case
+`fresh_search_complete` is false and `result.answer.warnings` includes
+`incomplete_pubmed_search`. A `linked_correction` warning identifies a corrected
+article in the answer context by PMID. Display these warnings with the answer.
+Coverage and answer status are independent. Older reports can lack the new fields.
+
 For `POST /v1/requests`, a detected ambiguity or unsupported request returns
 `422 ambiguous_question` or `422 unsupported_question`. Use `error.message`
 and `error.details.reason` to prompt for a complete revised question. No job

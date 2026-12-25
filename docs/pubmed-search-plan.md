@@ -69,7 +69,8 @@ own bytes before checking the combined candidate order and downloaded records.
 The overall match count is unknown for two searches. Only the fetched window
 has an exact combined count.
 
-A failed search currently stops the job and preserves its incomplete snapshot
-for diagnosis. A second search failure must not be interpreted as an absence
-of evidence. Per-source status checks, partial coverage and multi-source
-synthesis remain separate work.
+When only one search succeeds and supplies usable records, live retrieval can
+continue with [partial coverage](source-integrity.md) and an explicit warning.
+Schema 3 records the failed query in its original position. Its snapshot
+requires explicit opt-in for offline replay. Both the shared budget and server
+cooldowns still apply. Incomplete or invalid article batches fail the request.
