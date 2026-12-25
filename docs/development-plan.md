@@ -10,8 +10,10 @@ unverified.
 
 - [Local question planning](question-planning.md) distinguishes focused questions,
   overviews and ranked lists before admission. [PubMed searches](pubmed-search-plan.md)
-  share a candidate limit and a single deadline. Source-status checks, coverage
-  handling and ranked synthesis remain open.
+  share a candidate limit and a single deadline. [Source checks](source-integrity.md)
+  preserve both search ranks, surface coverage gaps and keep retractions and
+  expressions of concern out of answers. Coverage-aware ranking, grouping
+  and synthesis across multiple articles remain open.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.

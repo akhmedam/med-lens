@@ -13,7 +13,7 @@ from medlens.generation.context import digest, source_section
 from medlens.inference.memory import peak_rss_bytes
 from medlens.ingestion.pubmed import PubMedClient
 from medlens.ingestion.snapshots import download_searches
-from medlens.parsing.dataset import build_dataset
+from medlens.parsing.dataset import build_dataset, load_dataset
 from medlens.pipeline import run_question, validate_answer_style
 from medlens.question_plan import require_plan
 from medlens.search_plan import BATCH_SIZE, WORK_SECONDS, plan_search, primary_query_plan
@@ -23,6 +23,7 @@ from medlens.retrieval.embeddings import QUERY_INSTRUCTION, query_input
 from medlens.retrieval.dense import DenseIndex
 from medlens.retrieval.vector_cache import VectorCache, build_cached_embeddings
 from medlens.retrieval.windows import build_windows
+from medlens.source_integrity import answer_warnings, source_records
 
 
 def local_encoder_policy(model_dir, *, device='mps', batch_size=16):
@@ -63,7 +64,11 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         raise ValueError('Request output and embedding cache must be disjoint')
     output.mkdir(parents=True, exist_ok=False)
     started = perf_counter()
+    coverage = {'status': 'pending', 'failed_queries': 0, 'limited_queries': 0, 'truncated_queries': 0}
+    for index, row in enumerate(search_plan['queries'], 1):
+        row.update(query_index=index, status='not_attempted')
     live = {'research_plan': research_plan, 'query_plan': plan, 'search_plan': search_plan,
+            'coverage': coverage,
             'candidate_limit': limit, 'fresh_search_complete': False,
             'source': 'PubMed ESearch/EFetch', 'snapshot_directory': str((output/'snapshot').resolve())}
     prep, samples = {}, []
@@ -93,6 +98,19 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         try:return call()
         finally:prep[name+'_seconds'] = perf_counter()-tick
 
+    def note_search(index, result):
+        row = search_plan['queries'][index]
+        if 'failure' in result:
+            row.update(status='failed', failure_kind=result['failure']['kind'])
+            coverage['failed_queries'] += 1
+            return
+        count = len(result['pmids'])
+        row.update(status='complete', total_count=result['total_count'], returned_count=count,
+                   query_translation=result['query_translation'], limit_reached=count == result['limit'],
+                   truncated=count < result['total_count'])
+        coverage['limited_queries'] += int(row['limit_reached'])
+        coverage['truncated_queries'] += int(row['truncated'])
+
     def download():
         transport = client if client is not None else PubMedClient()
         budget = search_plan['budget']
@@ -101,7 +119,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         budget['work_seconds_before_search'] = remaining
         try:
             with transport.request_window(seconds=remaining, max_attempts=budget['max_http_attempts']):
-                return download_searches(transport, windows, output/'snapshot', limit=limit, batch_size=BATCH_SIZE)
+                return download_searches(transport, windows, output/'snapshot', limit=limit, batch_size=BATCH_SIZE,
+                                         allow_partial=True, on_search=note_search)
         finally:
             budget['work_seconds_after_search'] = max(0.0, work_deadline - monotonic())
 
@@ -134,26 +153,41 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
         query_input(tokenizer, question)  # Reject oversized query before network I/O.
         stage('pubmed-download')
         sm = measure('pubmed_download', download)
-        for row, result in zip(search_plan['queries'], sm.get('searches', [sm]), strict=True):
-            row.update(total_count=result['total_count'], returned_count=len(result['pmids']),
-                       query_translation=result['query_translation'])
-        search_plan['budget']['http_attempts'] = sum(r['attempts'] for r in sm['responses'])
-        live.update(fresh_search_complete=True, snapshot_id=sm['snapshot_id'],
+        searches = sm.get('searches', [sm])
+        partial = sm['status'] == 'partial'
+        coverage.update(status=sm['status'],
+                        duplicate_hits=sum(len(row.get('pmids', [])) for row in searches) - len(sm['pmids']))
+        # A failed transport has no saved response. Malformed responses are already counted.
+        attempts = [r['attempts'] for r in sm['responses']]
+        failed_attempts = sum(row['failure']['attempts'] for row in searches
+                              if row.get('failure', {}).get('kind') == 'request_failed')
+        search_plan['budget']['http_attempts'] = sum(attempts) + failed_attempts
+        live.update(fresh_search_complete=not partial, snapshot_id=sm['snapshot_id'],
             query_translation=sm['query_translation'], total_pubmed_matches=sm['total_count'],
             fetched_article_count=len(sm['pmids']), retrieved_started_at=sm['started_at'],
             retrieved_finished_at=sm['finished_at'],
-            request_attempts=[r['attempts'] for r in sm['responses']])
+            request_attempts=attempts)
         stage('parsing')
-        dm = measure('parsing', lambda: build_dataset(output/'snapshot', output/'dataset'))
+        dm = measure('parsing', lambda: build_dataset(output/'snapshot', output/'dataset', allow_partial=partial))
         live['dataset_id'] = dm['dataset_id']
-        if not sm['pmids']:
+        sources = source_records(load_dataset(output/'dataset').articles, searches)
+        live['sources'] = sources
+        eligible = sum(row['eligible_for_answer'] for row in sources)
+        coverage.update(eligible_sources=eligible, excluded_sources=len(sources)-eligible,
+                        missing_abstracts=sum(row['abstract_status'] != 'present' for row in sources))
+        # Search-only callers may still inspect title matches without a primary abstract.
+        title_only = any(row['exclusion_reasons'] in (['missing_abstract'], ['empty_abstract']) for row in sources)
+        if not eligible and (generate or not title_only):
             report.update(status='complete', stage='complete',
                 request_id=digest({'plan':plan, 'snapshot_id':sm['snapshot_id'], 'generate':generate, 'answer_style':answer_style}),
-                scope={'source':'live-pubmed-candidate-subset','candidate_count':0,'searchable_count':0,
+                scope={'source':'live-pubmed-candidate-subset','candidate_count':len(sources),'searchable_count':0,
                        'window_count':0,'missing_vector_pmids':[]},
                 retrieval={'results':[]}, context={'sources':[],'status':'no-source-excerpts'},
                 answer={'status':'insufficient_evidence' if generate else 'not_requested',
-                        'reason':'empty-pubmed-result','claims':[],'model_calls':[]})
+                        'reason':'no-eligible-sources' if sources else 'empty-pubmed-result',
+                        'claims':[], 'model_calls':[]})
+            if partial:
+                report['answer']['warnings'] = answer_warnings(True, ())
         else:
             stage('windowing')
             wm = measure('windowing', lambda: build_windows(output/'dataset', tokenizer, info, output/'windows'))
@@ -183,6 +217,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                 generate=generate, rerank=False, top_k=top_k, answer_style=answer_style, checkpoint=save,
                 release_accelerator=release, search_tokenizer_info=search_info)
     except (Exception, KeyboardInterrupt) as exc:
+        if report['stage'] == 'pubmed-download':
+            coverage['status'] = 'failed'
         report.update(status='interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed',
             error={'type':type(exc).__name__, 'message':str(exc), 'stage':report['stage']})
     finally:

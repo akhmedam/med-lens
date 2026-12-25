@@ -12,6 +12,7 @@ from medlens.generation.answers import generate_answer
 from medlens.generation.context import ContextConfig, build_context, digest
 from medlens.inference.qwen import MODEL_ID, REVISION
 from medlens.reranking.listwise import apply_response, build_prompt
+from medlens.source_integrity import answer_warnings, editorial_policy
 
 
 ANSWER_STYLES = ("draft", "source-findings")
@@ -31,7 +32,7 @@ def tokenizer_identity(tokenizer):
         "special_tokens": False, "payload_format": "canonical-json-sources-v1"}
 
 
-def _retrieve(index, question, top_k, encoder_factory, release_accelerator, report):
+def _retrieve(index, question, top_k, encoder_factory, release_accelerator, report, excluded):
     """Keep the encoder local to retrieval and publish hits before cleanup."""
     timings = report["timings"]
     started = perf_counter()
@@ -45,7 +46,11 @@ def _retrieve(index, question, top_k, encoder_factory, release_accelerator, repo
         query = vectors[0]
         timings["query_encode_seconds"] = encoding["encode_seconds"]
         search_started = perf_counter()
-        hits, scores = index.search_with_scores(query, top_k)
+        hits, scores = index.search_with_scores(query, top_k + len(excluded))
+        if excluded:
+            hits = [hit for hit in hits if hit["pmid"] not in excluded][:top_k]
+            for rank, hit in enumerate(hits, 1):
+                hit["dense_rank"], hit["rank"] = hit["rank"], rank
         timings["dense_search_seconds"] = perf_counter() - search_started
         report["retrieval"] = {
             "method": "dense-cosine-max-window",
@@ -79,7 +84,7 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
     info = tokenizer_identity(tokenizer) if search_tokenizer_info is None else search_tokenizer_info
     implementation = {name: hashlib.sha256(Path(__file__).parent.joinpath(name).read_bytes()).hexdigest()
         for name in ("pipeline.py", "reporting.py", "corpus.py", "pmc.py", "dates.py", "live.py", "pubmed_query.py", "retrieval/dense.py", "retrieval/embeddings.py",
-            "question_plan.py", "search_plan.py", "ingestion/pubmed.py", "ingestion/snapshots.py",
+            "question_plan.py", "search_plan.py", "source_integrity.py", "ingestion/pubmed.py", "ingestion/snapshots.py",
             "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
             "inference/llama.py", "inference/llama_server.py",
@@ -136,8 +141,12 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
 
     try:
         save("retrieval")
+        excluded, corrected = editorial_policy(index.dataset.articles)
+        if generate or rerank:
+            excluded.update(p for p, a in index.articles.items()
+                            if a.get("abstract_status") in ("missing", "empty") and not a.get("full_text"))
         ranking, scores = _retrieve(
-            index, question, top_k, encoder_factory, release_accelerator, report,
+            index, question, top_k, encoder_factory, release_accelerator, report, excluded,
         )
         save("retrieval-complete")
 
@@ -172,12 +181,18 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
                 answer_policy=getattr(runtime_factory, "identity", {}).get("answer_policy", "legacy-v6"))
             if answer_style == "source-findings":
                 from medlens.generation.source_findings import generate_source_findings_answer
+                allowed_articles = ({p: row for p, row in index.articles.items() if p not in excluded}
+                                    if excluded else index.articles)
                 report["answer"] = generate_source_findings_answer(question, report["context"], instance,
-                    source_articles=index.articles)
+                    source_articles=allowed_articles)
             else:
                 report["answer"] = generate_answer(question, report["context"], instance)
         else:
             report["answer"] = {"status": "not_requested", "claims": [], "reason": "generation-disabled"}
+        context_pmids = {row["pmid"] for row in report["context"]["sources"]}
+        warnings = answer_warnings(index.dataset.manifest.get("partial_search"), corrected & context_pmids)
+        if warnings:
+            report["answer"]["warnings"] = warnings
         report["timings"]["answer_seconds"] = perf_counter() - tick
         report["status"] = "complete"
         save("complete")

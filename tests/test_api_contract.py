@@ -158,6 +158,28 @@ print('stdlib-only')
 
 
 class PublicReportTests(unittest.TestCase):
+    def test_source_links_warnings_and_failed_searches_do_not_echo_diagnostics(self):
+        report = fixture()
+        version = 'pubmed-record-v1:' + 'b' * 64
+        report['live'].update(coverage={'status': 'partial', 'failed_queries': 1, 'secret': SECRET},
+            search_plan={'queries': [{'status': 'failed', 'failure_kind': SECRET, 'message': PRIVATE}]},
+            sources=[{'pmid': '123', 'source_version_id': version, 'url': PRIVATE, 'pmid_version': SECRET,
+                'flags': ['correction_linked', SECRET], 'exclusion_reasons': [SECRET],
+                'related': [{'pmid': '4', 'status': 'correction_notice', 'url': PRIVATE},
+                            {'pmid': SECRET, 'status': 'correction_notice'}],
+                'occurrences': [{'query_index': 1, 'rank': 3, 'source_version_id': version, 'extra': SECRET},
+                                {'rank': 9, 'query_index': 1, 'source_version_id': SECRET}]},
+                {'pmid': PRIVATE}])
+        report['answer']['warnings'] = [{'code': 'linked_correction', 'pmid': '123', 'message': SECRET},
+                                        {'code': 'linked_correction', 'pmid': SECRET}, {'code': SECRET}]
+        result = public_report(report)
+        self.assertNotIn(SECRET, json.dumps(result))
+        source, = result['search']['sources']
+        self.assertEqual(source['flags'], ['correction_linked'])
+        self.assertEqual(source['related'][0]['url'], 'https://pubmed.ncbi.nlm.nih.gov/4/')
+        self.assertEqual(len(source['occurrences']), 1)
+        self.assertEqual(result['answer']['warnings'][0]['pmid'], '123')
+
     def test_search_plan_exposes_constraints_and_budget_without_internal_diagnostics(self):
         report = fixture()
         report['live']['search_plan'] = {

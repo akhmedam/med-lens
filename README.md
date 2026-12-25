@@ -74,8 +74,12 @@ See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.m
 1. Extract the question scope locally. Ask for clarification if a subject is missing.
 2. Search PubMed once for a focused question. Broad questions usually split the
    default 100 candidates between the topic (70) and evidence reviews (30).
-3. Rank article passages with BGE embeddings and return the top ten papers.
-4. Use Qwen3.5-4B through MLX or llama.cpp to select source findings, then check quotation and
+3. Merge duplicate PMIDs and check [publication status and coverage](docs/source-integrity.md).
+   If only one search succeeds, MedLens can use its records with a warning.
+4. Rank article passages with BGE embeddings and return up to ten papers.
+   Retracted articles, articles with an expression of concern and editorial notices
+   stay available for inspection outside the answer. Linked corrections carry a warning.
+5. Use Qwen3.5-4B through MLX or llama.cpp to select source findings, then check quotation and
    citation identity. Scientific relevance and completeness still require review.
 
 Unchanged passages reuse cached embeddings. Models, caches, source snapshots and

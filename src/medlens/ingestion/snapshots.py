@@ -1,4 +1,4 @@
-"""Save raw responses before validation; replay complete snapshots without HTTP."""
+"""Save raw responses before validation and replay verified snapshots without HTTP."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _ordered_pmids(results):
 
 
 def download_searches(client: PubMedClient, searches: list[tuple[str, int]], output: Path, *,
-                      limit: int, batch_size: int = 200) -> dict[str, Any]:
+                      limit: int, batch_size: int = 200, allow_partial=False, on_search=None) -> dict[str, Any]:
     """Run the bounded searches sequentially, then fetch their combined window once."""
     _validate_searches(searches, limit)
     if type(batch_size) is not int or not 1 <= batch_size <= 200:
@@ -106,17 +106,40 @@ def download_searches(client: PubMedClient, searches: list[tuple[str, int]], out
 
     try:
         results = []
+        partial = False
         for index, (query, size) in enumerate(searches):
-            response = client.search(query, size)
-            save(response, "search.json" if index == 0 else "search-0002.json")
-            result = _search_result(query, size, response.body)
-            results.append(result)
+            response = None
+            try:
+                response = client.search(query, size)
+                save(response, "search.json" if index == 0 else "search-0002.json")
+                result = _search_result(query, size, response.body)
+                results.append(result)
+            except PubMedError as exc:
+                diagnostics = exc.transport_diagnostics
+                failure = {"kind": "invalid_response" if response else "request_failed",
+                           "attempts": response.attempts if response else len(diagnostics)}
+                result = {"query": query, "limit": size, "failure": failure}
+                if on_search:
+                    on_search(index, result)
+                # Never use another query to sidestep a server cooldown.
+                if (not allow_partial or len(searches) == 1
+                        or diagnostics and (diagnostics[-1].get("http_status") == 429
+                                            or "retry_delay_seconds" in diagnostics[-1])):
+                    raise
+                partial = True
+            else:
+                if on_search:
+                    on_search(index, result)
             if len(searches) == 1:
                 manifest.update(result)
             else:
                 manifest["searches"][index] = result
             _write_manifest(output, manifest)
         pmids = _ordered_pmids(results)
+        if partial:
+            if not pmids:
+                raise PubMedError("No candidates available after incomplete PubMed searches")
+            manifest["schema_version"] = 3
         manifest["pmids"] = pmids
         _write_manifest(output, manifest)
         for offset in range(0, len(pmids), batch_size):
@@ -124,7 +147,7 @@ def download_searches(client: PubMedClient, searches: list[tuple[str, int]], out
             response = client.fetch(batch)
             save(response, f"fetch-{offset // batch_size + 1:04d}.xml")
             validate_fetch(response.body, batch)
-        manifest.update(status="complete", finished_at=_now())
+        manifest.update(status="partial" if partial else "complete", finished_at=_now())
         _write_manifest(output, manifest)
         return manifest
     except Exception as exc:
@@ -137,13 +160,15 @@ def download_searches(client: PubMedClient, searches: list[tuple[str, int]], out
         raise
 
 
-def load_snapshot(directory: Path) -> LoadedSnapshot:
+def load_snapshot(directory: Path, *, allow_partial=False) -> LoadedSnapshot:
     """Verify saved bytes and candidate identity/order; never silently accept a partial run."""
     directory = Path(directory)
     try:
         manifest = json.loads((directory / "manifest.json").read_bytes())
         version = manifest["schema_version"]
-        if type(version) is not int or version not in (1, 2) or manifest["status"] != "complete":
+        if (type(version) is not int or version not in (1, 2, 3)
+                or version == 3 and (not allow_partial or manifest["status"] != "partial")
+                or version != 3 and manifest["status"] != "complete"):
             raise SnapshotError("Snapshot is incomplete or has an unsupported schema")
         if manifest["source"] != BASE_URL or manifest["database"] != "pubmed":
             raise SnapshotError("Unexpected snapshot source")
@@ -165,13 +190,28 @@ def load_snapshot(directory: Path) -> LoadedSnapshot:
                 raise SnapshotError(f"Raw response checksum mismatch: {filename}")
             responses[filename] = body
         searches = [manifest] if version == 1 else manifest["searches"]
-        if version == 2 and (manifest["total_count"] is not None or manifest["query_translation"] is not None):
+        if version != 1 and (manifest["total_count"] is not None or manifest["query_translation"] is not None):
             raise SnapshotError("Combined searches cannot have one translation or match count")
-        if not isinstance(searches, list) or (version == 2 and len(searches) != 2) or len(entries) < len(searches):
+        if not isinstance(searches, list) or (version != 1 and len(searches) != 2):
             raise SnapshotError("Missing or unexpected search windows")
         _validate_searches([(row["query"], row["limit"]) for row in searches], manifest["limit"])
+        if sum("failure" in row for row in searches) != int(version == 3):
+            raise SnapshotError("Search failures disagree with the snapshot status")
+        consumed = 0
+        verified = []
         for index, row in enumerate(searches):
-            entry = entries[index]
+            if "failure" in row:
+                failure = row["failure"]
+                if (set(row) != {"query", "limit", "failure"} or set(failure) != {"kind", "attempts"}
+                        or failure["kind"] not in ("request_failed", "invalid_response")
+                        or type(failure["attempts"]) is not int or failure["attempts"] < 0):
+                    raise SnapshotError("Invalid failed search metadata")
+                if failure["kind"] == "request_failed":
+                    continue
+            if consumed >= len(entries):
+                raise SnapshotError("Missing search response")
+            entry = entries[consumed]
+            consumed += 1
             params = entry["parameters"]
             filename = "search.json" if index == 0 else "search-0002.json"
             if (entry["file"] != filename or entry["endpoint"] != "esearch.fcgi"
@@ -180,17 +220,25 @@ def load_snapshot(directory: Path) -> LoadedSnapshot:
                 or params.get("retmode") != "json" or params.get("retstart") != "0"
                 or manifest["sort"] != "relevance"):
                 raise SnapshotError("Search parameters disagree with the snapshot")
-            actual = _search_result(row["query"], row["limit"], responses[filename])
+            try:
+                actual = _search_result(row["query"], row["limit"], responses[filename])
+            except PubMedError:
+                if "failure" in row and row["failure"]["attempts"] == entry["attempts"]:
+                    continue
+                raise
+            if "failure" in row:
+                raise SnapshotError("Valid search incorrectly marked failed")
             if any(row[key] != value for key, value in actual.items()):
                 raise SnapshotError("Search result disagrees with the saved window")
-        pmids = _ordered_pmids(searches)
-        if pmids != manifest["pmids"]:
+            verified.append(actual)
+        pmids = _ordered_pmids(verified)
+        if pmids != manifest["pmids"] or (version == 3 and not pmids):
             raise SnapshotError("Search result disagrees with the saved candidate set")
         batch_size = manifest["batch_size"]
         if type(batch_size) is not int or not 1 <= batch_size <= 200:
             raise SnapshotError("Invalid batch size")
         expected_batches = [pmids[i:i + batch_size] for i in range(0, len(pmids), batch_size)]
-        fetches = entries[len(searches):]
+        fetches = entries[consumed:]
         if len(fetches) != len(expected_batches):
             raise SnapshotError("Snapshot has missing or extra batches")
         for i, (entry, batch) in enumerate(zip(fetches, expected_batches), start=1):

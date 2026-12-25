@@ -10,7 +10,7 @@ from datetime import date
 
 from .models import (
     Abstract, AbstractSection, Article, Author, AuthorList, Identifier, Journal,
-    MeshHeading, Provenance, RecordDate, Term, TextVersion,
+    MeshHeading, Provenance, PublicationLink, RecordDate, Term, TextVersion,
 )
 
 PARSER_VERSION = "pubmed-xml-v1"
@@ -208,6 +208,14 @@ def _record(record: ET.Element, provenance: Provenance) -> Article:
     type_path = "PublicationType" if is_book else "PublicationTypeList/PublicationType"
     types = tuple(_term(node, f"{content_source}/{type_path}[{i}]")
         for i, node in enumerate(content.findall(f"./{type_path}"), start=1))
+    links = []
+    for i, node in enumerate(primary.findall("./CommentsCorrectionsList/CommentsCorrections"), start=1):
+        # A link can have only RefSource text. Its direction is still meaningful.
+        target = _field(node, "./PMID")
+        if not (target and target.isascii() and target.isdigit() and not target.startswith("0")):
+            target = None
+        links.append(PublicationLink(node.get("RefType", ""), target,
+            f"{primary_source}/CommentsCorrectionsList/CommentsCorrections[{i}]"))
     mesh = []
     for i, node in enumerate(primary.findall("./MeshHeadingList/MeshHeading"), start=1):
         heading_path = f"{primary_source}/MeshHeadingList/MeshHeading[{i}]"
@@ -248,6 +256,7 @@ def _record(record: ET.Element, provenance: Provenance) -> Article:
         dates=tuple(dates),
         languages=tuple(_text(node) or "" for node in content.findall("./Language")),
         publication_types=types,
+        publication_links=tuple(links),
         mesh_headings=tuple(mesh),
         identifiers=tuple(identifiers),
         publication_status=_field(data, "./PublicationStatus") if data is not None else None,
