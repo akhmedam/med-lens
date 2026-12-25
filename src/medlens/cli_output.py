@@ -2,6 +2,8 @@
 
 import math
 
+from .source_integrity import STATUS_LABELS
+
 
 _JOB_STATUSES = {
     "queued": "ожидает запуска", "running": "выполняется", "succeeded": "завершено",
@@ -16,6 +18,7 @@ _ANSWER_STATUSES = {
 }
 _ABSTENTION_REASONS = {
     "empty-pubmed-result": "PubMed не вернул статей.",
+    "no-eligible-sources": "Среди загруженных записей нет подходящих источников для ответа.",
     "empty-context": "Фрагменты для ответа отсутствуют.",
     "model-abstained": "Модель отказалась формировать ответ.",
     "no-claims-passed-support-review": "Утверждения отклонены проверкой поддержки источниками.",
@@ -75,6 +78,12 @@ def _answer_lines(answer):
     if findings and status in {"answered", "partial"}:
         label = "частичная подборка цитат" if status == "partial" else "подборка цитат"
     lines = ["Ответ: " + label]
+    for warning in _rows(answer.get("warnings")):
+        if warning.get("code") == "incomplete_pubmed_search":
+            lines.append("Внимание! Неполный поиск PubMed. Учтены только статьи из успешного запроса.")
+        elif warning.get("code") == "linked_correction":
+            lines.append("Внимание! К статье PMID " + safe_text(warning.get("pmid"))
+                         + " опубликовано исправление. Проверьте его перед использованием выводов.")
     if status in {"answered", "partial"}:
         lines.append("Научная корректность и полнота ответа независимо не проверены.")
         if answer.get("quote_identity_verified") is True:
@@ -126,6 +135,24 @@ def _article_lines(articles):
     return lines
 
 
+def _source_status_lines(search):
+    coverage = _mapping(search.get("coverage"))
+    lines = []
+    if "duplicate_hits" in coverage:
+        lines.append("Совпадений между выдачами — " + safe_text(coverage["duplicate_hits"])
+                     + ". Исключено из ответа — " + safe_text(coverage.get("excluded_sources", "—")) + ".")
+    for source in _rows(search.get("sources")):
+        flags = source.get("flags")
+        if not isinstance(flags, list) or not flags:
+            continue
+        labels = ", ".join(_label(STATUS_LABELS, flag, "—") for flag in flags)
+        outcome = "исключено из ответа" if source.get("eligible_for_answer") is False else "учесть при проверке"
+        lines.append(f"  {labels} · {outcome} · " + safe_text(source.get("url")))
+        for link in _rows(source.get("related")):
+            lines.append("    " + _label(STATUS_LABELS, link.get("status"), "—") + " · " + safe_text(link.get("url")))
+    return lines
+
+
 def render_result(job):
     """Render execution, answer/citations and articles; never private artifacts."""
     job = _mapping(job)
@@ -159,13 +186,31 @@ def render_result(job):
     if type(budget.get("work_seconds")) in {int, float} and type(budget.get("candidate_limit")) is int:
         lines.append(f"Общий бюджет работы — {budget['work_seconds']:g} с, "
                      f"до {budget['candidate_limit']} статей.")
-    for query in _rows(plan.get("queries")):
+    for index, query in enumerate(_rows(plan.get("queries")), 1):
         term = safe_text(query.get("term") or "")
         purpose = safe_text(query.get("purpose") or "").replace("_", " ")
         limit = query.get("candidate_limit")
         if term and type(limit) is int:
-            lines.append(f"  {purpose} (до {limit}) — {term}")
+            lines.append(f"  {index}. {purpose} (до {limit}) — {term}")
+        if query.get("status") == "failed":
+            lines.append("     Ошибка поиска PubMed.")
+        elif query.get("status") == "not_attempted":
+            lines.append("     Запрос не выполнен.")
+        elif query.get("status") == "complete":
+            details = ["получено " + safe_text(query.get("returned_count")) + " из " + safe_text(query.get("total_count"))]
+            if query.get("limit_reached"):
+                details.append("достигнут лимит")
+            if query.get("truncated"):
+                details.append("часть совпадений за пределами выборки")
+            lines.append("     " + " · ".join(details))
+    coverage = _mapping(search.get("coverage"))
+    warnings = _rows(_mapping(result.get("answer")).get("warnings"))
+    if coverage.get("status") == "partial" and not any(w.get("code") == "incomplete_pubmed_search" for w in warnings):
+        lines.append("Внимание! Неполный поиск PubMed. Учтены только статьи из успешного запроса.")
+    elif coverage.get("status") == "failed":
+        lines.append("Поиск и загрузка из PubMed не завершены.")
     lines.extend(["", *_answer_lines(_mapping(result.get("answer"))), "",
+                  *_source_status_lines(search),
                   *_article_lines(_rows(result.get("articles")))])
     evidence = _rows(result.get("evidence"))
     lines.append("\nОтобранных фрагментов: " + str(len(evidence)) + ". Показать: /evidence")

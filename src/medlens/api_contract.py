@@ -11,6 +11,7 @@ import re
 from typing import Optional
 
 from .pubmed_query import plan_query
+from .source_integrity import STATUS_LABELS, answer_warnings
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
@@ -79,7 +80,7 @@ _SAFE_ANSWER_REASONS = frozenset({
     'no-claims-passed-support-review', 'no-bounded-source-quotes',
     'explicit-source-scope-blocks-all-articles',
     'scoped-source-findings-selected-not-scientifically-verified',
-    'no-direct-scoped-source-findings', 'empty-pubmed-result', 'generation-disabled',
+    'no-direct-scoped-source-findings', 'empty-pubmed-result', 'no-eligible-sources', 'generation-disabled',
 })
 _PREPARATION_TIMINGS = {
     'bge_tokenizer_load_seconds', 'pubmed_download_seconds', 'parsing_seconds',
@@ -217,6 +218,12 @@ def _answer(source):
                               'generated_factual_prose', 'answer_completeness_established'))
     if isinstance(source.get('limitations'), list):
         public['limitations'] = _string_list(source['limitations'])
+    warnings = _dicts(source.get('warnings'))
+    safe = answer_warnings(any(row.get('code') == 'incomplete_pubmed_search' for row in warnings),
+        (row['pmid'] for row in warnings if row.get('code') == 'linked_correction'
+         and _source_url({'pmid': row.get('pmid')})))
+    if safe:
+        public['warnings'] = safe
     reason = source.get('reason')
     if (source.get('status') != 'validation_failed' and isinstance(reason, str)
             and reason in _SAFE_ANSWER_REASONS):
@@ -242,7 +249,7 @@ def _articles(source):
         item = {}
         _texts(row, item, ('pmid', 'text_version_id'), metadata=True)
         _texts(row, item, ('title',), nullable=True)
-        _numbers(row, item, ('rank',), integer=True, nonnegative=True)
+        _numbers(row, item, ('rank', 'dense_rank'), integer=True, nonnegative=True)
         if 'rank' not in item:
             item['rank'] = index
         _numbers(row, item, ('score', 'cosine_distance'))
@@ -287,7 +294,13 @@ def _search_plan(source):
         item = {}
         _texts(row, item, ('purpose',), metadata=True)
         _texts(row, item, ('term', 'query_translation'), nullable=True)
-        _numbers(row, item, ('candidate_limit', 'total_count', 'returned_count'), integer=True, nonnegative=True)
+        _numbers(row, item, ('query_index', 'candidate_limit', 'total_count', 'returned_count'),
+                 integer=True, nonnegative=True)
+        _booleans(row, item, ('limit_reached', 'truncated'))
+        if row.get('status') in ('not_attempted', 'complete', 'failed'):
+            item['status'] = row['status']
+        if row.get('failure_kind') in ('request_failed', 'invalid_response'):
+            item['failure_kind'] = row['failure_kind']
         for key in ('preserved_constraints', 'local_only_constraints'):
             item[key] = []
             for cue in _dicts(row.get(key)):
@@ -297,6 +310,39 @@ def _search_plan(source):
                 item[key].append(span)
         public['queries'].append(item)
     return public
+
+
+def _pubmed_sources(rows):
+    """Rebuild links from numeric identifiers. Never copy raw XML or diagnostics."""
+    records = []
+    for row in _dicts(rows):
+        url = _source_url({'pmid': row.get('pmid')})
+        if not url:
+            continue
+        item = {'pmid': row['pmid'], 'url': url, 'related': [], 'occurrences': []}
+        _texts(row, item, ('title',), nullable=True)
+        _booleans(row, item, ('eligible_for_answer',))
+        if row.get('abstract_status') in ('present', 'empty', 'missing'):
+            item['abstract_status'] = row['abstract_status']
+        for key in ('flags', 'exclusion_reasons'):
+            item[key] = [flag for flag in _string_list(row.get(key)) if flag in STATUS_LABELS]
+        for key, pattern in (('pmid_version', r'[0-9]+'), ('text_version_id', r'pubmed:[0-9]+:[a-f0-9]{64}'),
+                             ('source_version_id', r'pubmed-record-v1:[a-f0-9]{64}')):
+            if isinstance(row.get(key), str) and re.fullmatch(pattern, row[key]):
+                item[key] = row[key]
+        for link in _dicts(row.get('related')):
+            target = _source_url({'pmid': link.get('pmid')})
+            status = link.get('status')
+            if target and isinstance(status, str) and status in STATUS_LABELS:
+                item['related'].append({'pmid': link['pmid'], 'status': status, 'url': target})
+        for hit in _dicts(row.get('occurrences')):
+            position = {}
+            _numbers(hit, position, ('query_index', 'rank'), integer=True, nonnegative=True)
+            if (position.get('query_index') and position.get('rank') and 'source_version_id' in item
+                    and hit.get('source_version_id') == item['source_version_id']):
+                item['occurrences'].append({**position, 'source_version_id': item['source_version_id']})
+        records.append(item)
+    return records
 
 
 def _search(source):
@@ -310,6 +356,14 @@ def _search(source):
         public['query_plan'] = _query_plan(source['query_plan'])
     if isinstance(source.get('search_plan'), dict):
         public['search_plan'] = _search_plan(source['search_plan'])
+    coverage = _mapping(source.get('coverage'))
+    if coverage.get('status') in ('pending', 'failed', 'partial', 'complete'):
+        public['coverage'] = {'status': coverage['status']}
+        _numbers(coverage, public['coverage'], ('failed_queries', 'limited_queries', 'truncated_queries',
+                 'duplicate_hits', 'eligible_sources', 'excluded_sources', 'missing_abstracts'),
+                 integer=True, nonnegative=True)
+    if isinstance(source.get('sources'), list):
+        public['sources'] = _pubmed_sources(source['sources'])
     return public
 
 

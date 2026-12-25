@@ -4,6 +4,8 @@ from html import escape
 import json
 import re
 
+from medlens.source_integrity import STATUS_LABELS
+
 
 def pubmed_link(pmid, label):
     if not isinstance(pmid, str) or re.fullmatch(r'[0-9]+', pmid) is None:
@@ -18,6 +20,27 @@ def source_link(source, label):
             raise ValueError("Invalid PMC ID")
         return '<a href="https://pmc.ncbi.nlm.nih.gov/articles/' + pmcid + '/">' + escape(label) + '</a>'
     return pubmed_link(source['pmid'], label)
+
+
+def _source_records(live):
+    if not live.get('sources'):
+        return []
+    parts = ['<details><summary>PubMed records and original ranks · '
+             + escape(str(live['coverage']['duplicate_hits'])) + ' duplicate hits · '
+             + escape(str(live['coverage']['excluded_sources'])) + ' excluded from answers</summary><ul>']
+    for row in live['sources']:
+        label = 'PMID ' + row['pmid'] + ' · ' + (row.get('title') or 'Untitled')
+        parts.append('<li>' + pubmed_link(row['pmid'], label))
+        for hit in row['occurrences']:
+            parts.append(' · query ' + escape(str(hit['query_index'])) + ' rank ' + escape(str(hit['rank'])))
+        if row['flags']:
+            parts.append('<br>' + ', '.join(STATUS_LABELS[flag] for flag in row['flags']))
+        if not row['eligible_for_answer']:
+            parts.append(' · excluded from answers')
+        for target in row['related']:
+            parts.append(' · ' + pubmed_link(target['pmid'], STATUS_LABELS[target['status']] + ' ' + target['pmid']))
+        parts.append('<br><code>' + escape(row['source_version_id']) + '</code></li>')
+    return parts + ['</ul></details>']
 
 
 def render_report(report):
@@ -45,13 +68,24 @@ def render_report(report):
                 if 'total_count' in row:
                     parts.append(' · ' + escape(str(row['returned_count'])) + ' of '
                         + escape(str(row['total_count'])) + ' matches')
+                if row.get('status') == 'failed':
+                    parts.append(' · <strong>Search failed</strong>')
+                elif row.get('status') == 'not_attempted':
+                    parts.append(' · not attempted')
+                if row.get('limit_reached'):
+                    parts.append(' · limit reached')
+                if row.get('truncated'):
+                    parts.append(' · more matches outside this sample')
                 parts.append('</li>')
             parts.append('</ol><details><summary>Constraints and shared budget</summary>'
                 + '<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
                 + escape(json.dumps(live['search_plan'], ensure_ascii=False, indent=2)) + '</pre></details>')
         else:
             parts.append('<p>PubMed query: <code>' + escape(live['query_plan']['submitted_query']) + '</code></p>')
-        if not live.get('fresh_search_complete'):
+        parts.extend(_source_records(live))
+        if live.get('coverage', {}).get('status') == 'partial':
+            parts.append('<aside>Incomplete PubMed search. Only the successful query supplied records.</aside>')
+        elif not live.get('fresh_search_complete'):
             parts.append('<p>Fresh source download has not completed successfully.</p>')
     else:
         parts.append('<p class="muted">Search scope: provided local collection · '
@@ -68,6 +102,11 @@ def render_report(report):
             + '. Completed search results remain available. ' + escape(error.get('message', '')) + '</aside>')
     parts.append('<h2>Answer</h2>')
     answer = report.get('answer', {})
+    for warning in answer.get('warnings', []):
+        if warning['code'] != 'incomplete_pubmed_search' or not live:
+            parts.append('<aside>' + escape(warning['message']) + '</aside>')
+    if answer.get('reason') == 'no-eligible-sources':
+        parts.append('<p>No eligible sources remained after checking publication status and abstracts.</p>')
     status = answer.get('status', 'not_completed')
     messages = {'not_requested': 'Generation was not requested. Inspect the articles and source excerpts below.',
         'not_completed': 'Generation did not complete. Inspect any available source excerpts below.',
