@@ -1,4 +1,4 @@
-"""Create and verify a parsed dataset from an existing, complete snapshot."""
+"""Create and verify a parsed dataset from a snapshot with complete article batches."""
 
 from __future__ import annotations
 
@@ -37,12 +37,12 @@ def _manifest(directory: Path, value: dict) -> None:
     temporary.replace(directory / "manifest.json")
 
 
-def build_dataset(snapshot_dir: Path, output: Path) -> dict[str, Any]:
+def build_dataset(snapshot_dir: Path, output: Path, *, allow_partial=False) -> dict[str, Any]:
     snapshot_dir, output = Path(snapshot_dir), Path(output)
     if output.exists():
         raise FileExistsError(output)
     source_bytes = (snapshot_dir / "manifest.json").read_bytes()
-    snapshot = load_snapshot(snapshot_dir)
+    snapshot = load_snapshot(snapshot_dir, allow_partial=allow_partial)
     source = snapshot.manifest
     # Ensure the copied provenance is the same manifest that was validated.
     if json.loads(source_bytes) != source:
@@ -74,6 +74,8 @@ def build_dataset(snapshot_dir: Path, output: Path) -> dict[str, Any]:
         "articles_sha256": _sha(body), "article_count": len(ordered), "pmids": source["pmids"],
         "output_file": "articles.jsonl", "source_manifest_file": "source-manifest.json",
     }
+    if source["status"] == "partial":
+        manifest["partial_search"] = True
     identity = {key: manifest[key] for key in
                 ("parser_code_sha256", "source_manifest_sha256", "articles_sha256")}
     manifest["dataset_id"] = _sha(_json(identity))
@@ -107,7 +109,8 @@ def load_dataset(directory: Path) -> LoadedDataset:
         if _sha(_json(identity)) != manifest["dataset_id"]:
             raise DatasetError("Dataset identity mismatch")
         source = json.loads(source_bytes)
-        if (source["status"] != "complete" or source["snapshot_id"] != manifest["source_snapshot_id"]
+        expected = "partial" if manifest.get("partial_search") is True else "complete"
+        if (source["status"] != expected or source["snapshot_id"] != manifest["source_snapshot_id"]
             or source["pmids"] != manifest["pmids"]):
             raise DatasetError("Parsed dataset disagrees with the source manifest")
         rows = tuple(json.loads(line) for line in body.splitlines())
