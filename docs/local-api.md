@@ -4,9 +4,9 @@ The loopback API uses the same local pipeline as the CLI. BGE ranks fresh PubMed
 titles and abstracts. Qwen3.5-4B selects quotations for source-findings cards.
 Submission returns an ID immediately and
 clients poll progress and the structured result. One job may run at a time.
-The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v3`.
+The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v4`.
 The [Windows preview](windows-local-runtime.md) uses
-`medlens-llama-source-findings-v1`. Both use selector
+`medlens-llama-source-findings-v2`. Both use selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -91,6 +91,15 @@ A job can succeed with `coverage.status` set to `partial`. In that case
 `incomplete_pubmed_search`. A `linked_correction` warning identifies a corrected
 article in the answer context by PMID. Display these warnings with the answer.
 Coverage and answer status are independent. Older reports can lack the new fields.
+
+Use [`result.selection`](evidence-ranking.md) to display the shortlist and
+topic gaps. Join `candidates` to `result.search.sources` by PMID for the study
+design labels, publication date, publication status, editorial flags and
+original query ranks. `selected_pmids` preserves selection order. The
+`context_pmids` list names articles with excerpts. Each omitted candidate
+has an `omission_reason`. Read the claims for the actual citations.
+System suggestions carry `topic_origin: suggested` and unknown completeness.
+An older report may omit `selection`.
 
 For `POST /v1/requests`, a detected ambiguity or unsupported request returns
 `422 ambiguous_question` or `422 unsupported_question`. Use `error.message`

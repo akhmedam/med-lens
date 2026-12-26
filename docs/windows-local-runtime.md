@@ -70,7 +70,7 @@ tokens, with at most 6,500 prompt tokens and 768 tokens for source selection.
 The shared pipeline still validates identifiers, quotations and offsets.
 The [request deadline](request-reliability.md) includes process cleanup.
 
-The job policy `medlens-llama-source-findings-v1` records the configured
+The job policy `medlens-llama-source-findings-v2` records the configured
 device. The private run report records actual runtime use, including a zero
 load count on search-only requests. The existing macOS MLX/MPS policy, pins
 and setup remain in place. Native Apple Silicon verification is pending.

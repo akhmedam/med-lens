@@ -33,7 +33,7 @@ same flags work with `--plan-only` for offline inspection.
 
 Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
-`medlens-mvp-source-findings-v3` for MLX and `medlens-llama-source-findings-v1`
+`medlens-mvp-source-findings-v4` for MLX and `medlens-llama-source-findings-v2`
 for llama.cpp. Exact quotations are selected by
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` in one bounded model call.
 
@@ -61,8 +61,10 @@ An invalid question does not erase the last result available for evidence/export
 ## Search settings
 
 Defaults are up to 100 PubMed candidates, top-10 Dense-ranked articles and
-source-findings generation. There is no public answer-style/model/backend
-switch. The model selects exact quotations; it does not write factual synthesis.
+source-findings generation. The [selection summary](evidence-ranking.md)
+distinguishes the ranked shortlist from the PMIDs that supplied excerpts.
+It labels suggested topics, missing matches and article omissions.
+Use `--backend` to select the local runtime.
 
 ```sh
 .venv/bin/medlens --limit 30 --top-k 5

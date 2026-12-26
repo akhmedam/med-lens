@@ -1,6 +1,6 @@
 # Request isolation and source-selection limits
 
-The current application policy is `medlens-mvp-source-findings-v3`, with selector
+The current MLX application policy is `medlens-mvp-source-findings-v4`, with selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. The CLI and local API share these
 rules. This page describes implementation and consumed development observations;
 it does not replace a frozen confirmation record or establish clinical quality.
@@ -65,6 +65,12 @@ The generator receives up to three articles, six excerpts and 4000 evidence
 tokens, without enlarging the original Dense ranking. Source setup has priority
 over endpoint/analysis boilerplate when choosing a companion excerpt. Exact
 source sentence IDs and article/text-version bindings are preserved.
+
+Before loading Qwen, the application checks the prompt and decoding schema.
+If either exceeds its budget, it drops the last contributing article from
+the [shortlist context](evidence-ranking.md), rebuilds whole excerpts and
+records the omitted PMID and reason. Model errors and invalid responses
+never cause a second inference attempt.
 
 One bounded Qwen4B call chooses scope/finding IDs and one of eight applicability
 decisions. Only the explicit `answers_question` decision can admit a card;
