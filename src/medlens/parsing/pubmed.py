@@ -216,6 +216,9 @@ def _record(record: ET.Element, provenance: Provenance) -> Article:
             target = None
         links.append(PublicationLink(node.get("RefType", ""), target,
             f"{primary_source}/CommentsCorrectionsList/CommentsCorrections[{i}]"))
+    keywords = tuple(_term(node, f"{primary_source}/KeywordList[{i}]/Keyword[{j}]")
+        for i, group in enumerate(primary.findall("./KeywordList"), 1)
+        for j, node in enumerate(group.findall("./Keyword"), 1))
     mesh = []
     for i, node in enumerate(primary.findall("./MeshHeadingList/MeshHeading"), start=1):
         heading_path = f"{primary_source}/MeshHeadingList/MeshHeading[{i}]"
@@ -257,6 +260,7 @@ def _record(record: ET.Element, provenance: Provenance) -> Article:
         languages=tuple(_text(node) or "" for node in content.findall("./Language")),
         publication_types=types,
         publication_links=tuple(links),
+        keywords=keywords,
         mesh_headings=tuple(mesh),
         identifiers=tuple(identifiers),
         publication_status=_field(data, "./PublicationStatus") if data is not None else None,

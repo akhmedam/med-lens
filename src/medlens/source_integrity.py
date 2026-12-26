@@ -39,6 +39,30 @@ STATUS_LABELS = {
     "empty_abstract": "Empty primary abstract",
 }
 
+# Preserve the labels PubMed actually supplied. Generic publication types,
+# funding categories, titles and dates cannot establish study design.
+DESIGN_LABEL = re.compile(
+    r"(?:(?:Randomized |Pragmatic )?Controlled Clinical Trial|Randomized Controlled Trial"
+    r"|(?:Pragmatic |Adaptive )?Clinical Trial(?:, Phase (?:I|II|III|IV))?|Clinical Study"
+    r"|Observational Study|Comparative Study|Case Reports|Evaluation Study|Validation Study"
+    r"|Meta-Analysis|Systematic Review|Scoping Review|Review|Twin Study|Multicenter Study"
+    r"|Network Meta-Analysis)(?:, Veterinary)?", re.I)
+
+
+def study_metadata(article):
+    """Keep publication-date precision. Never substitute indexing or revision dates."""
+    designs = list(dict.fromkeys(t["label"] for t in article.get("publication_types", ())
+                                  if DESIGN_LABEL.fullmatch(t["label"])))
+    result = {"study_designs": designs, "publication_status": article.get("publication_status"),
+              "publication_date": None, "publication_date_source": None}
+    for kind in ("journal_issue", "article_electronic", "book:PubDate"):
+        dates = {row["iso_date"] for row in article.get("dates", ())
+                 if row["kind"] == kind and row.get("iso_date")}
+        if len(dates) == 1:
+            result.update(publication_date=dates.pop(), publication_date_source=kind)
+            break
+    return result
+
 
 def _signals(articles):
     flags = {p: set() for p in articles}
@@ -116,6 +140,7 @@ def source_records(articles, searches):
         related = [{"pmid": target, "status": status} for target, status in sorted(relations[pmid])]
         reasons = _excluded(labels)
         result[pmid] = {
+            **study_metadata(article),
             "pmid": pmid, "pmid_version": article.get("pmid_version"), "title": article.get("title"),
             "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/", "abstract_status": abstract,
             "flags": labels, "related": related, "eligible_for_answer": not reasons,
