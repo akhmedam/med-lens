@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 from time import monotonic, perf_counter
 
+from medlens.evidence_ranking import select_evidence
 from medlens.generation.context import digest, source_section
 from medlens.inference.memory import peak_rss_bytes
 from medlens.ingestion.pubmed import PubMedClient
@@ -182,6 +183,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                 request_id=digest({'plan':plan, 'snapshot_id':sm['snapshot_id'], 'generate':generate, 'answer_style':answer_style}),
                 scope={'source':'live-pubmed-candidate-subset','candidate_count':len(sources),'searchable_count':0,
                        'window_count':0,'missing_vector_pmids':[]},
+                selection={**select_evidence(research_plan, [], {}), 'context_pmids': [], 'omitted_pmids': []},
                 retrieval={'results':[]}, context={'sources':[],'status':'no-source-excerpts'},
                 answer={'status':'insufficient_evidence' if generate else 'not_requested',
                         'reason':'no-eligible-sources' if sources else 'empty-pubmed-result',
@@ -215,7 +217,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
             report = run_question(index, question, encoder_factory=encoder_factory,
                 tokenizer=answer_tokenizer, runtime_factory=measured_runtime,
                 generate=generate, rerank=False, top_k=top_k, answer_style=answer_style, checkpoint=save,
-                release_accelerator=release, search_tokenizer_info=search_info)
+                release_accelerator=release, search_tokenizer_info=search_info, research_plan=research_plan)
     except (Exception, KeyboardInterrupt) as exc:
         if report['stage'] == 'pubmed-download':
             coverage['status'] = 'failed'
