@@ -13,7 +13,7 @@ and measurements; they do not select the current application policy.
 | Candidates and display | Default 100 candidates and top-10 articles; request limits 1–300 and 1–10 |
 | Ranking | Pinned BGE-base-en-v1.5 on MPS; maximum-window cosine similarity per article |
 | Answer format | Source-findings cards: exact study-context and finding quotations |
-| Application / selector policy | `medlens-mvp-source-findings-v3` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
+| Application / selector policy | `medlens-mvp-source-findings-v4` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
 | Request budget | 180 s total (175 s work + 3 s cleanup + 2 s delivery), starting before validation/admission |
 | Generator | Pinned Qwen3.5-4B four-bit artifact in the isolated MLX runtime |
 | Reranking and fallback | No additional reranker; no automatic model/backend or stale-source fallback |
@@ -39,7 +39,7 @@ fragments. The [CLI guide](interactive-cli.md) describes bounded search settings
 public HTML/JSON export, exit codes and graceful shutdown. The
 [API guide](local-api.md) documents the same workflow over local HTTP.
 
-The public CLI has no answer-style, model or inference-backend selector. API
+The public CLI fixes the answer style and model. API
 `answer_style`, if supplied, must equal `source-findings`; `draft` is rejected.
 This is one supported answer format, not an automatic choice between pipelines.
 
@@ -56,10 +56,11 @@ Unchanged passage inputs reuse verified cached BGE vectors. New or changed
 inputs are encoded. Requests retain source snapshots and exact text versions;
 an upstream failure is not replaced with an older successful collection.
 
-Qwen selects source quotations rather than writing a factual synthesis. One
-bounded call selects exact sentence IDs and an applicability decision for the
-first Dense-ranked article, using at most two fragments; ranked display still
-retains top-10. The local measured candidate also requires recognized primary-null
+The [evidence ranking](evidence-ranking.md) selects up to three focused
+sources or five overview and list sources. The ranked display retains up to
+ten articles. Qwen selects exact sentence IDs and applicability in one bounded
+call over up to three articles with up to two fragments each. The selector
+also requires recognized primary-null
 findings and applies bounded postselection endpoint checks. These vetoes preserve
 uncertainty and do not certify clinical support. Program checks exclude recognized
 scope mismatches and objective- or

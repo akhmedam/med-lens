@@ -4,6 +4,10 @@ Reference revision: [ff8bb3f](https://github.com/akhmedam/med-lens/commit/ff8bb3
 (`v0.0.1-rc.1`). This baseline separates observable pipeline behavior from
 the historical evaluation of the selector. It does not update release acceptance.
 
+The [current evidence selection](evidence-ranking.md) includes a comparison
+with this first-paper baseline and an equal-size BGE selection. The steps
+below describe the reference revision.
+
 ## What must survive a refactor
 
 1. **Retrieve.** A verified encoder produces one query vector. Cosine scores
@@ -11,7 +15,7 @@ the historical evaluation of the selector. It does not update release acceptance
    Ties retain source window order within an article and candidate order across
    articles. Only the displayed article list is truncated to `top_k`.
 2. **Release and assemble.** Release the query encoder before building evidence.
-   The current `source-findings` policy examines the first ranked article and
+   The baseline `source-findings` policy examines the first ranked article and
    selects at most two passages. The complete window score vector contributes
    to context identity, even when only one article is displayed.
 3. **Checkpoint and select.** Persist ranked hits before assembling evidence
@@ -26,8 +30,8 @@ the historical evaluation of the selector. It does not update release acceptance
 
 See [the pipeline](../src/medlens/pipeline.py), [dense retrieval](../src/medlens/retrieval/dense.py)
 and [evidence assembly](../src/medlens/generation/context.py). The one-article
-limit is a recorded policy decision. A future selection change needs its own
-quality comparison, including the case where the first article lacks an abstract.
+limit is retained for offline reproduction. The comparison includes a case
+where the first article lacks an abstract.
 
 ## Reproduce the offline checks
 

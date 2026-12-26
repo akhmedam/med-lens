@@ -29,6 +29,39 @@ def inspect(*records, searches=None):
 
 
 class SourceIntegrityTests(unittest.TestCase):
+    def test_keywords_keep_record_and_position_without_changing_text_identity(self):
+        body = record("11")
+        updated = body.replace("</MedlineCitation>", '<KeywordList><Keyword>Sleep</Keyword></KeywordList>'
+            '<KeywordList><Keyword MajorTopicYN="Y">Diet</Keyword></KeywordList></MedlineCitation>')
+        a, b = parse_pubmed_xml(xml(body))[0], parse_pubmed_xml(xml(updated))[0]
+        self.assertEqual(a.text_version, b.text_version)
+        self.assertEqual([k.label for k in b.keywords], ["Sleep", "Diet"])
+        self.assertTrue(b.keywords[1].source_path.endswith("/KeywordList[2]/Keyword[1]"))
+        self.assertEqual(b.keywords[1].attributes["MajorTopicYN"], "Y")
+
+    def test_publication_metadata_preserves_supplied_designs_dates_and_status(self):
+        body = record("11", types=["Journal Article", "Meta-Analysis", "Systematic Review", "Meta-Analysis"])
+        body = body.replace("<Article>", "<DateRevised><Year>2026</Year></DateRevised><Article>"
+            "<Journal><JournalIssue><PubDate><Year>2021</Year><Month>Jun</Month></PubDate></JournalIssue></Journal>"
+            "<ArticleDate><Year>2020</Year></ArticleDate>")
+        body = body.replace("</PubmedArticle>", "<PubmedData><PublicationStatus>ppublish</PublicationStatus>"
+                            "</PubmedData></PubmedArticle>")
+        row, = inspect(body)
+        self.assertEqual(row["publication_date"], "2021-06")
+        self.assertEqual(row["publication_date_source"], "journal_issue")
+        self.assertEqual(row["study_designs"], ["Meta-Analysis", "Systematic Review"])
+        self.assertEqual(row["publication_status"], "ppublish")
+
+    def test_missing_metadata_is_unknown_even_if_title_names_a_trial(self):
+        body = record("12", title="A randomized controlled trial", types=["Journal Article"])
+        body = body.replace("<Article>", "<DateCompleted><Year>2024</Year></DateCompleted><Article>")
+        row, = inspect(body)
+        self.assertEqual(row["study_designs"], [])
+        self.assertIsNone(row["publication_status"])
+        self.assertIsNone(row["publication_date"])
+        row, = inspect(body.replace("<Article>", "<Article><ArticleDate><Year>2019</Year></ArticleDate>"))
+        self.assertEqual((row["publication_date"], row["publication_date_source"]), ("2019", "article_electronic"))
+
     def test_notice_only_link_flags_original_in_another_batch(self):
         for kind, notice, original in (
                 ("RetractionOf", "retraction_notice", "retracted"),

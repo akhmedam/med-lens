@@ -11,8 +11,9 @@ import re
 from typing import Optional
 
 from .pubmed_query import plan_query
-from .source_integrity import STATUS_LABELS, answer_warnings
-from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
+from .evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
+from .source_integrity import DESIGN_LABEL, STATUS_LABELS, answer_warnings
+from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K, SELECTION_POLICY,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
 
@@ -76,7 +77,7 @@ _TIMINGS = {
 }
 # These are fixed program branch codes, never exception messages or model text.
 _SAFE_ANSWER_REASONS = frozenset({
-    'empty-context', 'model-abstained', 'support-review-complete',
+    'empty-context', 'context-budget-exhausted', 'model-abstained', 'support-review-complete',
     'no-claims-passed-support-review', 'no-bounded-source-quotes',
     'explicit-source-scope-blocks-all-articles',
     'scoped-source-findings-selected-not-scientifically-verified',
@@ -321,6 +322,15 @@ def _pubmed_sources(rows):
             continue
         item = {'pmid': row['pmid'], 'url': url, 'related': [], 'occurrences': []}
         _texts(row, item, ('title',), nullable=True)
+        if 'study_designs' in row:
+            item['study_designs'] = [label for label in _string_list(row['study_designs'])
+                                     if DESIGN_LABEL.fullmatch(label)]
+        if row.get('publication_date_source') in ('journal_issue', 'article_electronic', 'book:PubDate'):
+            date = row.get('publication_date')
+            if isinstance(date, str) and re.fullmatch(r'[0-9]{4}(?:-[0-9]{2}){0,2}', date):
+                item.update(publication_date=date, publication_date_source=row['publication_date_source'])
+        if row.get('publication_status') in ('ppublish', 'epublish', 'aheadofprint', 'ecollection', 'retracted'):
+            item['publication_status'] = row['publication_status']
         _booleans(row, item, ('eligible_for_answer',))
         if row.get('abstract_status') in ('present', 'empty', 'missing'):
             item['abstract_status'] = row['abstract_status']
@@ -367,6 +377,45 @@ def _search(source):
     return public
 
 
+def _selection(source):
+    """Only public decision codes, literal topics and article references."""
+    public = {'policy': SELECTION_POLICY, 'candidates': []}
+    _numbers(source, public, ('source_limit',), integer=True, nonnegative=True)
+    if source.get('coverage_status') in ('mentions_found', 'insufficient', 'unknown'):
+        public['coverage_status'] = source['coverage_status']
+    if source.get('topic_origin') in ('question', 'suggested', 'unavailable'):
+        public['topic_origin'] = source['topic_origin']
+    for key in ('selected_pmids', 'context_pmids', 'omitted_pmids'):
+        if key in source:
+            public[key] = [p for p in _string_list(source[key]) if re.fullmatch('[1-9][0-9]*', p)]
+    for key in ('planned_topics', 'covered_topics', 'unmatched_topics'):
+        public[key] = [s for s in _string_list(source.get(key)) if not _LOCAL_PATH.search(s)]
+    public['keywords'] = []
+    for row in _dicts(source.get('keywords')):
+        count = row.get('article_count')
+        if (row.get('topic') in public['covered_topics'] and type(count) is int
+                and 0 < count <= len(public.get('selected_pmids', []))):
+            public['keywords'].append({'topic': row['topic'], 'article_count': count})
+    for row in _dicts(source.get('candidates')):
+        if not _source_url({'pmid': row.get('pmid')}):
+            continue
+        item = {'pmid': row['pmid'], 'matches': []}
+        _numbers(row, item, ('dense_rank', 'selection_rank'), integer=True, nonnegative=True)
+        _numbers(row, item, ('score',))
+        if isinstance(row.get('reason'), str) and row['reason'] in SELECTION_REASONS:
+            item['reason'] = row['reason']
+        if isinstance(row.get('omission_reason'), str) and row['omission_reason'] in OMISSION_REASONS:
+            item['omission_reason'] = row['omission_reason']
+        for match in _dicts(row.get('matches')):
+            label = match.get('topic')
+            if (match.get('field') in ('title', 'abstract', 'keyword', 'mesh')
+                    and isinstance(label, str) and not _LOCAL_PATH.search(label)):
+                item['matches'].append({'topic': label, 'field': match['field']})
+        item['added_topics'] = [s for s in _string_list(row.get('added_topics')) if s in public['covered_topics']]
+        public['candidates'].append(item)
+    return public
+
+
 def _scope(source):
     public = {}
     _texts(source, public, ('source',), metadata=True)
@@ -406,6 +455,9 @@ def public_report(report):
               'independent_validation': False}
     _texts(report, result, ('request_id', 'stage', 'answer_style', 'created_at', 'finished_at'), metadata=True)
     _texts(report, result, ('question',))
+    selection = _mapping(report.get('selection'))
+    if selection.get('policy') == SELECTION_POLICY:
+        result['selection'] = _selection(selection)
     _numbers(report, result, ('request_seconds',), nonnegative=True)
     _booleans(report, result, ('generate', 'runtime_closed', 'worker_reaped', 'deadline_exceeded'))
     native = _mapping(report.get('native_worker_cleanup'))

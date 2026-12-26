@@ -128,6 +128,7 @@ class Article:
     languages: tuple[str, ...]
     publication_types: tuple[Term, ...]
     publication_links: tuple[PublicationLink, ...]
+    keywords: tuple[Term, ...]
     mesh_headings: tuple[MeshHeading, ...]
     identifiers: tuple[Identifier, ...]
     publication_status: str | None

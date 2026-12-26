@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from medlens.generation.answers import generate_answer
+from medlens.evidence_ranking import select_evidence
+from medlens.mvp import CONTEXT_LIMIT
+from medlens.generation.answers import AnswerError, generate_answer
 from medlens.generation.context import ContextConfig, build_context, digest
 from medlens.inference.qwen import MODEL_ID, REVISION
 from medlens.reranking.listwise import apply_response, build_prompt
@@ -70,7 +72,7 @@ def _retrieve(index, question, top_k, encoder_factory, release_accelerator, repo
 
 def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory,
                  generate=False, rerank=False, top_k=10, answer_style="draft", checkpoint=None,
-                 release_accelerator=None, search_tokenizer_info=None):
+                 release_accelerator=None, search_tokenizer_info=None, research_plan=None):
     """Factories keep BGE and Qwen lifetimes sequential; Qwen is loaded at most once."""
     validate_answer_style(answer_style)
     if not isinstance(question, str) or not question.strip():
@@ -81,10 +83,13 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         raise ValueError("generate and rerank must be booleans")
     if search_tokenizer_info is not None and (generate or rerank):
         raise ValueError("Generator calls require the pinned answer tokenizer")
+    if research_plan is not None and research_plan["question"] != question:
+        raise ValueError("The evidence plan must describe the original question")
     info = tokenizer_identity(tokenizer) if search_tokenizer_info is None else search_tokenizer_info
     implementation = {name: hashlib.sha256(Path(__file__).parent.joinpath(name).read_bytes()).hexdigest()
         for name in ("pipeline.py", "reporting.py", "corpus.py", "pmc.py", "dates.py", "live.py", "pubmed_query.py", "retrieval/dense.py", "retrieval/embeddings.py",
-            "question_plan.py", "search_plan.py", "source_integrity.py", "ingestion/pubmed.py", "ingestion/snapshots.py",
+            "question_plan.py", "search_plan.py", "source_integrity.py",
+            "ingestion/pubmed.py", "ingestion/snapshots.py",
             "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
             "inference/llama.py", "inference/llama_server.py",
@@ -93,7 +98,12 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
     for name in ("generation/source_scope.py", "generation/source_findings.py"):
         path = Path(__file__).parent / name
         implementation[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-    context_config = (ContextConfig(selection_mode="results-methods", max_articles=1)
+    if research_plan is not None:
+        for name in ("evidence_ranking.py", "mvp.py"):
+            implementation[name] = hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+    # Keep frozen offline experiments on the original one-article policy.
+    # The current quotation selector supports at most three article slots.
+    context_config = (ContextConfig(selection_mode="results-methods", max_articles=CONTEXT_LIMIT if research_plan else 1)
         if answer_style == "source-findings" else None)
     identity = {"question": question, "dataset_id": index.dataset.manifest["dataset_id"],
         "window_artifact_id": index.window_manifest["artifact_id"],
@@ -117,13 +127,33 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         if checkpoint:
             checkpoint(report)
 
+    dropped = {}
+
     def pack_evidence(ranking, scores):
         started = perf_counter()
         save("context")
+        selection = report.get("selection")
+        shortlist = None
+        if selection is not None:
+            chosen = set(selection["selected_pmids"])
+            shortlist = ([p for p in ranking if p in chosen] if rerank else selection["selected_pmids"])
+            if context_config:
+                shortlist = shortlist[:context_config.max_articles]
+            shortlist = [p for p in shortlist if p not in dropped]
         report["context"] = build_context(
             index.dataset, index.window_manifest, index.windows,
-            ranking, scores, tokenizer, info, config=context_config,
+            ranking, scores, tokenizer, info, config=context_config, selected_pmids=shortlist,
         )
+        if selection is not None:
+            used = list(dict.fromkeys(row["pmid"] for row in report["context"]["sources"]))
+            selection["context_pmids"] = used
+            omitted = [p for p in selection["selected_pmids"] if p not in used]
+            selection["omitted_pmids"] = omitted
+            for row in selection["candidates"]:
+                pmid = row["pmid"]
+                row.pop("omission_reason", None)
+                if pmid in omitted:
+                    row["omission_reason"] = dropped.get(pmid, "no_excerpt" if pmid in shortlist else "article_limit")
         timings = report["timings"]
         elapsed = perf_counter() - started
         timings["context_seconds"] = timings.get("context_seconds", 0.0) + elapsed
@@ -139,15 +169,47 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             report["runtime"] = runtime.metadata
         return runtime
 
+    def planned_findings(ranking, scores):
+        from medlens.generation.source_findings import generate_source_findings_answer
+        from medlens.inference.structured import SchemaBudgetError, check_schema_budget
+
+        def generate_checked(prompt, **kwargs):
+            # Prompt length has already been checked by chat_prompt. Keep the
+            # runtime cold until the exact decoding schema fits as well.
+            try:
+                check_schema_budget(prompt["decoding_schema"])
+            except SchemaBudgetError as exc:
+                raise AnswerError(str(exc), code="schema_limit") from exc
+            return model().generate(prompt, **kwargs)
+
+        selector = SimpleNamespace(tokenizer=tokenizer, generate=generate_checked)
+        while True:
+            used = report["selection"]["context_pmids"]
+            answer = generate_source_findings_answer(question, report["context"], selector,
+                source_articles={p: index.articles[p] for p in used})
+            code = answer.get("validation_error", {}).get("code")
+            if (runtime is not None or not used or answer.get("status") != "validation_failed"
+                    or code not in ("schema_limit", "input_limit")):
+                if dropped and not used and answer.get("reason") == "empty-context":
+                    answer["reason"] = "context-budget-exhausted"
+                return answer
+            dropped[used[-1]] = code
+            pack_evidence(ranking, scores)
+            save("answer")
+
     try:
         save("retrieval")
         excluded, corrected = editorial_policy(index.dataset.articles)
-        if generate or rerank:
-            excluded.update(p for p, a in index.articles.items()
-                            if a.get("abstract_status") in ("missing", "empty") and not a.get("full_text"))
+        title_only = {p for p, a in index.articles.items()
+                      if a.get("abstract_status") in ("missing", "empty") and not a.get("full_text")}
+        # Keep title-only search results inspectable when no abstracts exist.
+        if generate or rerank or (research_plan and index.articles.keys() - excluded - title_only):
+            excluded.update(title_only)
         ranking, scores = _retrieve(
             index, question, top_k, encoder_factory, release_accelerator, report, excluded,
         )
+        if research_plan is not None:
+            report["selection"] = select_evidence(research_plan, report["retrieval"]["results"], index.articles)
         save("retrieval-complete")
 
         # Preserve evidence even when a later model load or rerank fails.
@@ -175,7 +237,9 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
 
         tick = perf_counter()
         save("answer")
-        if generate:
+        if generate and research_plan is not None and answer_style == "source-findings":
+            report["answer"] = planned_findings(ranking, scores)
+        elif generate:
             # An empty context can abstain without constructing a language model.
             instance = model() if report["context"]["sources"] else SimpleNamespace(tokenizer=tokenizer,
                 answer_policy=getattr(runtime_factory, "identity", {}).get("answer_policy", "legacy-v6"))

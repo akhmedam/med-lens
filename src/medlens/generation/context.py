@@ -234,7 +234,7 @@ def render_evidence(sources):
 
 
 def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer, tokenizer_info,
-                  *, config=None):
+                  *, config=None, selected_pmids=None):
     config = config or ContextConfig()
     articles = {a["pmid"]: a for a in dataset.articles}
     if (window_manifest["dataset_id"] != dataset.manifest["dataset_id"]
@@ -242,9 +242,13 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
         raise ValueError("Window/dataset identity mismatch")
     if len(set(ranking)) != len(ranking) or not set(ranking) <= set(articles):
         raise ValueError("Article ranking must have unique dataset PMIDs")
+    source_order = ranking if selected_pmids is None else selected_pmids
+    if len(set(source_order)) != len(source_order) or not set(source_order) <= set(ranking):
+        raise ValueError("Selected PMIDs must be a unique subset of the ranking")
+    ranks = {pmid: rank for rank, pmid in enumerate(ranking, 1)}
     if len(scores) != len(windows) or len({w["window_id"] for w in windows}) != len(windows):
         raise ValueError("Window scores or IDs are inconsistent")
-    grouped = {p: [] for p in ranking}
+    grouped = {p: [] for p in source_order}
     skipped = []
     for order, (window, score) in enumerate(zip(windows, scores)):
         if isinstance(score, bool) or not math.isfinite(float(score)) or not -1 <= score <= 1:
@@ -273,7 +277,8 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
     if coverage:
         schedule = []
         first_priority = {"results": 0, "unstructured": 1, "conclusions": 2, "methods": 3, "other": 4}
-        for article_rank, pmid in enumerate(ranking[:config.max_articles], 1):
+        for pmid in source_order[:config.max_articles]:
+            article_rank = ranks[pmid]
             article = articles[pmid]
             first = sorted(grouped[pmid], key=lambda x:
                 (first_priority[coverage_role(article, x[2])], -x[0], x[1]))
@@ -283,9 +288,9 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
                 for round_number in range(config.max_per_article))
     else:
         # Preserve the historical article-diversity ordering for existing callers.
-        schedule = [(article_rank, pmid, round_number, grouped[pmid])
+        schedule = [(ranks[pmid], pmid, round_number, grouped[pmid])
             for round_number in range(config.max_per_article)
-            for article_rank, pmid in enumerate(ranking, 1)]
+            for pmid in source_order]
     for article_rank, pmid, round_number, candidates in schedule:
         if len(sources) >= config.max_fragments:
             break

@@ -20,6 +20,7 @@ _ABSTENTION_REASONS = {
     "empty-pubmed-result": "PubMed не вернул статей.",
     "no-eligible-sources": "Среди загруженных записей нет подходящих источников для ответа.",
     "empty-context": "Фрагменты для ответа отсутствуют.",
+    "context-budget-exhausted": "Ни одна статья не поместилась в лимиты генерации. Модель не запускалась.",
     "model-abstained": "Модель отказалась формировать ответ.",
     "no-claims-passed-support-review": "Утверждения отклонены проверкой поддержки источниками.",
     "no-bounded-source-quotes": "Подходящие цитаты не найдены.",
@@ -118,8 +119,42 @@ def _answer_lines(answer):
     return lines
 
 
-def _article_lines(articles):
+def _selection_lines(selection):
+    if not selection:
+        return []
+    def labels(key):
+        values = selection.get(key)
+        return ", ".join(safe_text(v) for v in values) if isinstance(values, list) else ""
+    lines = ["Источники для разбора по порядку отбора — " + (labels("selected_pmids") or "нет") + "."]
+    if "context_pmids" in selection:
+        lines.append("Фрагменты взяты из PMID — " + (labels("context_pmids") or "нет") + ".")
+    if labels("omitted_pmids"):
+        lines.append("За пределами контекста — " + labels("omitted_pmids") + ".")
+        reasons = {"input_limit": "лимит токенов запроса", "schema_limit": "лимит схемы цитат",
+                   "article_limit": "лимит статей для выбора цитат", "no_excerpt": "нет подходящего цельного фрагмента"}
+        for row in _rows(selection.get("candidates")):
+            if row.get("omission_reason"):
+                lines.append("  PMID " + safe_text(row.get("pmid")) + " · "
+                             + _label(reasons, row["omission_reason"], "пропущено"))
+    if selection.get("topic_origin") == "suggested":
+        words = [safe_text(row.get("topic")) + " (" + safe_text(row.get("article_count")) + ")"
+                 for row in _rows(selection.get("keywords"))]
+        lines.append("Ключевые слова предложены системой, полнота неизвестна. В скобках число статей.")
+        lines.append("  " + ", ".join(words))
+    elif selection.get("topic_origin") == "unavailable":
+        lines.append("Темы не определены, полнота неизвестна.")
+    elif labels("covered_topics"):
+        lines.append("В выбранных статьях упоминаются " + labels("covered_topics") + ".")
+    if selection.get("coverage_status") == "insufficient":
+        lines.append("Охват тем недостаточен. Нет совпадений по темам — "
+                     + (labels("unmatched_topics") or "нет подходящих статей") + ".")
+    return lines
+
+
+def _article_lines(articles, search, selection):
     lines = ["Статьи (порядок Dense)"]
+    sources = {safe_text(row.get("pmid")): row for row in _rows(search.get("sources"))}
+    decisions = {safe_text(row.get("pmid")): row for row in _rows(selection.get("candidates"))}
     if not articles:
         return lines + ["Статьи отсутствуют."]
     for index, article in enumerate(articles, 1):
@@ -128,6 +163,21 @@ def _article_lines(articles):
         details = []
         if article.get("pmid"):
             details.append("PMID " + safe_text(article["pmid"]))
+        pmid = safe_text(article.get("pmid"))
+        row, choice = sources.get(pmid, {}), decisions.get(pmid, {})
+        if choice.get("dense_rank"):
+            details.append("BGE #" + safe_text(choice["dense_rank"]))
+        if choice.get("selection_rank"):
+            details.append("отбор #" + safe_text(choice["selection_rank"]))
+        elif choice.get("reason") == "score_gap":
+            details.append("вне диапазона сходства")
+        elif choice.get("reason") == "source_limit":
+            details.append("достигнут лимит источников")
+        if isinstance(row.get("study_designs"), list):
+            details.extend(safe_text(label) for label in row["study_designs"])
+        for key in ("publication_date", "publication_status"):
+            if row.get(key):
+                details.append(safe_text(row[key]))
         if details:
             lines.append("  " + " · ".join(details))
         if article.get("url"):
@@ -209,9 +259,10 @@ def render_result(job):
         lines.append("Внимание! Неполный поиск PubMed. Учтены только статьи из успешного запроса.")
     elif coverage.get("status") == "failed":
         lines.append("Поиск и загрузка из PubMed не завершены.")
-    lines.extend(["", *_answer_lines(_mapping(result.get("answer"))), "",
+    selection = _mapping(result.get("selection"))
+    lines.extend([*_selection_lines(selection), "", *_answer_lines(_mapping(result.get("answer"))), "",
                   *_source_status_lines(search),
-                  *_article_lines(_rows(result.get("articles")))])
+                  *_article_lines(_rows(result.get("articles")), search, selection)])
     evidence = _rows(result.get("evidence"))
     lines.append("\nОтобранных фрагментов: " + str(len(evidence)) + ". Показать: /evidence")
     return "\n".join(lines)

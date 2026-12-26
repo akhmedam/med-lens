@@ -12,8 +12,9 @@ unverified.
   overviews and ranked lists before admission. [PubMed searches](pubmed-search-plan.md)
   share a candidate limit and a single deadline. [Source checks](source-integrity.md)
   preserve both search ranks, surface coverage gaps and keep retractions and
-  expressions of concern out of answers. Coverage-aware ranking, grouping
-  and synthesis across multiple articles remain open.
+  expressions of concern out of answers. [Evidence selection](evidence-ranking.md)
+  combines BGE similarity with topic coverage and preserves original ranks.
+  Grouping findings by study context and synthesis across articles remain open.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.

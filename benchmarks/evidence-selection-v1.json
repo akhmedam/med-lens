@@ -1,0 +1,49 @@
+[
+  {
+    "case": "redundant-high-scores",
+    "question": "Do exercise, sleep, and diet reduce the fictional score?",
+    "topics": ["exercise", "sleep", "diet"],
+    "papers": [
+      ["101", 0.90, "Exercise", "The fictional score fell.", ["exercise"]],
+      ["102", 0.89, "More exercise", "The same fictional score fell.", ["exercise"]],
+      ["103", 0.88, "Exercise again", "The fictional score rose.", ["exercise"]],
+      ["104", 0.87, "Sleep", "There was no significant difference in the fictional score.", ["sleep"]],
+      ["105", 0.86, "Diet", "The fictional score rose.", ["diet"]]
+    ]
+  },
+  {
+    "case": "missing-first-abstract-and-ties",
+    "question": "Compare walking and stretching for the fictional score",
+    "topics": ["walking", "stretching"],
+    "papers": [
+      ["201", 0.95, "Walking and stretching", null, []],
+      ["202", 0.90, "Walking", "The fictional score was unchanged.", ["walking"]],
+      ["203", 0.90, "Walking", "A different fictional score was measured.", []],
+      ["204", 0.90, "Stretching", "The fictional score decreased.", ["stretching"]]
+    ]
+  },
+  {
+    "case": "lexical-distractor-and-weak-match",
+    "question": "Overview of rest, light and hydration",
+    "topics": ["rest", "light", "hydration"],
+    "papers": [
+      ["301", 0.89, "Rest", "The fictional study measured rest.", ["rest"]],
+      ["302", 0.87, "Rest again", "The fictional study measured rest.", ["rest"]],
+      ["303", 0.85, "Light", "A light suitcase was weighed.", []],
+      ["304", 0.48, "Hydration", "The fictional study measured hydration.", ["hydration"]]
+    ]
+  },
+  {
+    "case": "unnamed-list-items",
+    "question": "Top 5 habits for sleep",
+    "topics": ["walking", "mealtimes", "reading"],
+    "papers": [
+      ["401", 0.88, "Walking", "A fictional sleep study measured walking.", ["walking"]],
+      ["402", 0.87, "Walking", "A fictional sleep study measured walking.", ["walking"]],
+      ["403", 0.86, "Walking", "A fictional sleep study measured walking.", ["walking"]],
+      ["404", 0.85, "Walking", "A fictional sleep study measured walking.", ["walking"]],
+      ["405", 0.84, "Mealtimes", "A fictional sleep study measured mealtimes.", ["mealtimes"]],
+      ["406", 0.83, "Reading", "A fictional sleep study measured reading.", ["reading"]]
+    ]
+  }
+]

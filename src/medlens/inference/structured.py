@@ -25,6 +25,10 @@ MAX_COMPILED_INDEXES = 8
 OUTLINES_VERSION = "0.2.14"
 
 
+class SchemaBudgetError(ValueError):
+    """A complete schema exceeds a fixed decoding resource limit."""
+
+
 def check_schema_budget(schema):
     if not isinstance(schema, dict):
         raise ValueError("A schema object is required")
@@ -34,13 +38,13 @@ def check_schema_budget(schema):
     except (TypeError, ValueError, RecursionError, UnicodeError) as exc:
         raise ValueError("Invalid schema JSON") from exc
     if len(payload) > MAX_SCHEMA_BYTES:
-        raise ValueError("Decoding schema exceeds byte budget")
+        raise SchemaBudgetError("Decoding schema exceeds byte budget")
     count = 0
     def visit(value, depth):
         nonlocal count
         count += 1
         if depth > MAX_SCHEMA_DEPTH or count > MAX_SCHEMA_NODES:
-            raise ValueError("Decoding schema exceeds structural budget")
+            raise SchemaBudgetError("Decoding schema exceeds structural budget")
         if isinstance(value, dict):
             if any(not isinstance(key, str) for key in value):
                 raise ValueError("Schema keys must be strings")

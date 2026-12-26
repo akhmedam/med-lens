@@ -4,6 +4,7 @@ from html import escape
 import json
 import re
 
+from medlens.evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from medlens.source_integrity import STATUS_LABELS
 
 
@@ -31,6 +32,8 @@ def _source_records(live):
     for row in live['sources']:
         label = 'PMID ' + row['pmid'] + ' · ' + (row.get('title') or 'Untitled')
         parts.append('<li>' + pubmed_link(row['pmid'], label))
+        metadata = [*row.get('study_designs', []), row.get('publication_date'), row.get('publication_status')]
+        parts.extend(' · ' + escape(value) for value in metadata if value)
         for hit in row['occurrences']:
             parts.append(' · query ' + escape(str(hit['query_index'])) + ' rank ' + escape(str(hit['rank'])))
         if row['flags']:
@@ -41,6 +44,36 @@ def _source_records(live):
             parts.append(' · ' + pubmed_link(target['pmid'], STATUS_LABELS[target['status']] + ' ' + target['pmid']))
         parts.append('<br><code>' + escape(row['source_version_id']) + '</code></li>')
     return parts + ['</ul></details>']
+
+
+def _selection_summary(selection):
+    if not selection:
+        return []
+    def labels(name):
+        return escape(', '.join(selection.get(name, [])))
+    parts = ['<h2>Evidence selection</h2><p>Selected PMIDs in order · '
+             + (labels('selected_pmids') or 'none') + '</p>']
+    if 'context_pmids' in selection:
+        parts.append('<p>PMIDs with excerpts · ' + (labels('context_pmids') or 'none') + '</p>')
+    if selection.get('omitted_pmids'):
+        parts.append('<p>Selected without excerpts · ' + labels('omitted_pmids') + '</p>')
+        for row in selection['candidates']:
+            if 'omission_reason' in row:
+                parts.append('<p>PMID ' + escape(row['pmid']) + ' · ' + OMISSION_REASONS[row['omission_reason']] + '</p>')
+    if selection['topic_origin'] == 'suggested':
+        words = [escape(row['topic']) + ' (' + escape(str(row['article_count'])) + ')'
+                 for row in selection['keywords']]
+        parts.append('<p>System-suggested keywords · completeness unknown · article counts in parentheses</p>'
+                     + '<p>' + ', '.join(words) + '</p>')
+    elif selection['topic_origin'] == 'unavailable':
+        parts.append('<p>No topic labels available. Completeness unknown.</p>')
+    else:
+        parts.append('<p>Question topics mentioned · ' + (labels('covered_topics') or 'none') + '</p>')
+    if selection['coverage_status'] == 'insufficient':
+        parts.append('<aside>Insufficient topic coverage · '
+                     + (labels('unmatched_topics') or 'no eligible sources') + '</aside>')
+    parts.append('<p class="muted">Topic mentions and BGE similarity do not establish an effect.</p>')
+    return parts
 
 
 def render_report(report):
@@ -100,6 +133,8 @@ def render_report(report):
         error = report.get('error', {})
         parts.append('<aside>Run ' + escape(report['status']) + ' at ' + escape(error.get('stage', 'setup'))
             + '. Completed search results remain available. ' + escape(error.get('message', '')) + '</aside>')
+    selection = report.get('selection', {})
+    parts.extend(_selection_summary(selection))
     parts.append('<h2>Answer</h2>')
     answer = report.get('answer', {})
     for warning in answer.get('warnings', []):
@@ -107,6 +142,8 @@ def render_report(report):
             parts.append('<aside>' + escape(warning['message']) + '</aside>')
     if answer.get('reason') == 'no-eligible-sources':
         parts.append('<p>No eligible sources remained after checking publication status and abstracts.</p>')
+    if answer.get('reason') == 'context-budget-exhausted':
+        parts.append('<aside>No article fit the generation limits. The model was not started.</aside>')
     status = answer.get('status', 'not_completed')
     messages = {'not_requested': 'Generation was not requested. Inspect the articles and source excerpts below.',
         'not_completed': 'Generation did not complete. Inspect any available source excerpts below.',
@@ -149,11 +186,18 @@ def render_report(report):
         parts.append('<p>No searchable articles were returned.</p>')
     if report.get('reranking', {}).get('status') == 'fallback':
         parts.append('<p>Reranking failed validation; the dense search order was retained.</p>')
+    decisions = {row['pmid']: row for row in selection.get('candidates', [])}
     for n, pmid in enumerate(ranking, 1):
         hit = by_id[pmid]
+        note = ''
+        if pmid in decisions:
+            row = decisions[pmid]
+            note = ' · BGE #' + escape(str(row['dense_rank'])) + ' · ' + SELECTION_REASONS[row['reason']]
+            if 'selection_rank' in row:
+                note += ' · selection #' + escape(str(row['selection_rank']))
         parts.append('<article>' + pubmed_link(pmid, f'{n}. {hit.get("title") or "Untitled article"}')
             + '<p class="muted">PMID ' + escape(pmid) + ' · cosine similarity '
-            + format(hit['score'], '.3f') + '</p></article>')
+            + format(hit['score'], '.3f') + note + '</p></article>')
     parts.append('<h2>Selected source excerpts</h2><p>These are retrieved source passages, '
         'not a judgment of relevance or a verified answer.</p>')
     sources = report.get('context', {}).get('sources', [])

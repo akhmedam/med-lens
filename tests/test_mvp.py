@@ -35,7 +35,10 @@ class MVPPolicyTests(unittest.TestCase):
     def test_request_deadlines_share_one_three_minute_budget(self):
         policy = policy_snapshot()
         budget = RequestBudget(started=1000.0)
-        self.assertEqual(policy['id'], 'medlens-mvp-source-findings-v3')
+        self.assertEqual(policy['id'], 'medlens-mvp-source-findings-v4')
+        self.assertEqual(policy['retrieval']['evidence_selection']['context_article_limit'], 3)
+        self.assertEqual(policy['retrieval']['evidence_selection']['source_limits'],
+                         {'focused': 3, 'overview': 5, 'ranked_list': 5})
         self.assertEqual(policy['request_deadline']['seconds'], 180)
         self.assertEqual(budget.seconds, policy['request_deadline']['seconds'])
         self.assertEqual(budget.work_deadline, 1175)
@@ -58,6 +61,7 @@ class MVPPolicyTests(unittest.TestCase):
         client_copy = policy_snapshot()
         client_copy['answer']['style'] = 'draft'
         client_copy['source']['candidate_limit']['max'] = 999
+        client_copy['retrieval']['evidence_selection']['source_limits']['focused'] = 999
         client_copy['retrieval']['top_k']['default'] = 1
         self.assertEqual(policy_snapshot(), expected)
 
