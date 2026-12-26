@@ -6,8 +6,11 @@ validation. Returned snapshots are fresh JSON-safe values for durable job record
 
 import sys
 
-POLICY_ID = 'medlens-mvp-source-findings-v3'
-LLAMA_POLICY_ID = 'medlens-llama-source-findings-v1'
+POLICY_ID = 'medlens-mvp-source-findings-v4'
+LLAMA_POLICY_ID = 'medlens-llama-source-findings-v2'
+SELECTION_POLICY = 'bge-topic-coverage-v1'
+SOURCE_LIMITS = {'focused': 3, 'overview': 5, 'ranked_list': 5}
+CONTEXT_LIMIT = 3
 REQUEST_TIMEOUT_SECONDS = 180.0
 REQUEST_CLEANUP_RESERVE_SECONDS = 3.0
 REQUEST_DELIVERY_RESERVE_SECONDS = 2.0
@@ -69,6 +72,8 @@ def policy_snapshot(backend=INFERENCE_ENGINE, *, gpu=0):
         'retrieval': {
             'method': 'dense-cosine-max-window', 'device': EMBEDDING_DEVICE if apple else 'cpu',
             'top_k': {'default': DEFAULT_TOP_K, 'min': MIN_TOP_K, 'max': MAX_TOP_K},
+            'evidence_selection': {'policy': SELECTION_POLICY, 'source_limits': SOURCE_LIMITS.copy(),
+                                   'context_article_limit': CONTEXT_LIMIT},
         },
         'answer': {
             'style': ANSWER_STYLE, 'model_profile': ANSWER_MODEL,
