@@ -1,6 +1,6 @@
 # Request isolation and source-selection limits
 
-The current MLX application policy is `medlens-mvp-source-findings-v4`, with selector
+The current MLX application policy is `medlens-mvp-source-findings-v5`, with selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. The CLI and local API share these
 rules. This page describes implementation and consumed development observations;
 it does not replace a frozen confirmation record or establish clinical quality.

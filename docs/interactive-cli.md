@@ -33,7 +33,7 @@ same flags work with `--plan-only` for offline inspection.
 
 Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
-`medlens-mvp-source-findings-v4` for MLX and `medlens-llama-source-findings-v2`
+`medlens-mvp-source-findings-v5` for MLX and `medlens-llama-source-findings-v3`
 for llama.cpp. Exact quotations are selected by
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` in one bounded model call.
 
@@ -51,7 +51,7 @@ recoverable job failure allows another question.
 | Command | Action |
 | --- | --- |
 | `/help` | Show the short command reference. |
-| `/evidence` | Show all selected fragments from the latest completed job. |
+| `/evidence` | Inspect [study passages](study-evidence.md), each sentence's section, character offsets, automatic labels and missing information. |
 | `/export [PATH]` | Export that job as public `.html` or `.json`; omit the path for HTML in its job directory. |
 | `/quit` | Exit while idle; `/exit` is an alias. |
 

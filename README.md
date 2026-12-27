@@ -81,7 +81,8 @@ See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.m
    stay available for inspection outside the answer. Linked corrections carry a warning.
 5. [Select evidence](docs/evidence-ranking.md) from up to three articles for a focused
    question or five for an overview or list. See which topics were mentioned and
-   which articles supplied excerpts.
+   which articles supplied excerpts. Inspect [study passages](docs/study-evidence.md)
+   with sentence-level source locations, automatic labels and missing details.
 6. Qwen3.5-4B on MLX or llama.cpp selects quotations from up to three articles
    in one call. MedLens checks quotation and citation identity. Scientific
    relevance and completeness still require review.
