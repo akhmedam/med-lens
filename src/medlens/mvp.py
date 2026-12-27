@@ -6,8 +6,9 @@ validation. Returned snapshots are fresh JSON-safe values for durable job record
 
 import sys
 
-POLICY_ID = 'medlens-mvp-source-findings-v4'
-LLAMA_POLICY_ID = 'medlens-llama-source-findings-v2'
+POLICY_ID = 'medlens-mvp-source-findings-v5'
+LLAMA_POLICY_ID = 'medlens-llama-source-findings-v3'
+STUDY_FIELDS = ("population", "comparison", "measured_outcome", "direction", "time_frame", "uncertainty")
 SELECTION_POLICY = 'bge-topic-coverage-v1'
 SOURCE_LIMITS = {'focused': 3, 'overview': 5, 'ranked_list': 5}
 CONTEXT_LIMIT = 3
@@ -76,7 +77,7 @@ def policy_snapshot(backend=INFERENCE_ENGINE, *, gpu=0):
                                    'context_article_limit': CONTEXT_LIMIT},
         },
         'answer': {
-            'style': ANSWER_STYLE, 'model_profile': ANSWER_MODEL,
+            'style': ANSWER_STYLE, 'model_profile': ANSWER_MODEL, 'study_fields': list(STUDY_FIELDS),
             'engine': INFERENCE_ENGINE if apple else 'llama.cpp', 'independent_validation': False,
             **({} if apple else {'device': f'Vulkan{gpu}' if backend == 'vulkan' else 'cpu'}),
         },
