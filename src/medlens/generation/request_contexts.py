@@ -20,13 +20,17 @@ def verify_context_sources(context, index):
     by_window = {w['window_id']: w for w in index.windows}
     for source in context['sources']:
         window = by_window[source['window_id']]
-        if any(source[key] != window[key] for key in ('pmid', 'text_version_id', 'text',
-                'char_start', 'char_end', 'source_path', 'section_index', 'provenance')):
-            raise ValueError('Context differs from saved source window')
         article = index.articles[source['pmid']]
-        source_section(article, window)
-        verify_source_sentence_spans(source, article, window,
-            required=context.get('selection_policy') == COVERAGE_POLICY)
+        if context['config'].get('selection_mode') == 'study-passages':
+            from .study_evidence import verify_passage
+            verify_passage(source, article, by_window)
+        else:
+            if any(source[key] != window[key] for key in ('pmid', 'text_version_id', 'text',
+                    'char_start', 'char_end', 'source_path', 'section_index', 'provenance')):
+                raise ValueError('Context differs from saved source window')
+            source_section(article, window)
+            verify_source_sentence_spans(source, article, window,
+                required=context.get('selection_policy') == COVERAGE_POLICY)
         date = next((d['iso_date'] for d in article.get('dates', [])
                      if d['kind'] == 'journal_issue' and d.get('iso_date')), None)
         if (source['title'] != article.get('title') or source['section'] != window['section_label']
