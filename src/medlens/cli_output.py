@@ -203,6 +203,40 @@ def _source_status_lines(search):
     return lines
 
 
+_FIELD_NAMES = {"population": "участники", "comparison": "сравнение", "measured_outcome": "показатель",
+                "direction": "направление", "time_frame": "срок", "uncertainty": "неопределённость"}
+_ROLES = {"result": "результат", "study_context": "условия исследования",
+          "qualification": "оговорка", "other": "другое"}
+
+
+def _study_lines(studies, *, evidence=None):
+    lines = ["", "Фрагменты аннотаций. Метки расставлены автоматически и могут быть неточными."]
+    titles = {row.get("pmid"): row.get("title") for row in evidence or []}
+    for study in studies:
+        title = titles.get(study.get("pmid"))
+        lines.extend(["", "PMID " + safe_text(study.get("pmid")) + (" · " + safe_text(title) if title else "")])
+        if not study.get("has_result"):
+            lines.append("  В выбранных фрагментах результат не распознан.")
+        missing = [_FIELD_NAMES[k] for k in study.get("missing_fields", []) if k in _FIELD_NAMES]
+        if missing:
+            lines.append("  Не распознано в этих фрагментах — " + ", ".join(missing) + ".")
+        if evidence is None:
+            continue
+        lines.extend(["  " + safe_text(study.get("url")), "  Версия " + safe_text(study.get("text_version_id"))])
+        for row in _rows(study.get("passages")):
+            labels = [_label(_ROLES, row.get("role"), "фрагмент")]
+            labels.extend(_FIELD_NAMES[k] for k in row.get("fields", []) if k in _FIELD_NAMES)
+            if row.get("exclusion"):
+                labels.append("упомянуты исключения")
+            if row.get("null_language"):
+                labels.append("возможен нулевой или статистически незначимый результат")
+            lines.append("  " + safe_text(row.get("quote_id")) + " · " + safe_text(row.get("section") or "Аннотация")
+                         + " #" + safe_text(row.get("section_index")) + " [" + safe_text(row.get("char_start"))
+                         + ", " + safe_text(row.get("char_end")) + ")")
+            lines.extend(["  " + " · ".join(labels), "  " + safe_text(row.get("quote"))])
+    return lines
+
+
 def render_result(job):
     """Render execution, answer/citations and articles; never private artifacts."""
     job = _mapping(job)
@@ -264,6 +298,9 @@ def render_result(job):
                   *_source_status_lines(search),
                   *_article_lines(_rows(result.get("articles")), search, selection)])
     evidence = _rows(result.get("evidence"))
+    studies = _rows(_mapping(result.get("study_evidence")).get("studies"))
+    if studies:
+        lines.extend(_study_lines(studies))
     lines.append("\nОтобранных фрагментов: " + str(len(evidence)) + ". Показать: /evidence")
     return "\n".join(lines)
 
@@ -276,6 +313,9 @@ def render_evidence(job):
              "Это результат поиска; релевантность и поддержка ответа независимо не проверены."]
     if not evidence:
         return "\n".join(lines + ["Фрагменты отсутствуют."])
+    studies = _rows(_mapping(result.get("study_evidence")).get("studies"))
+    if studies:
+        return "\n".join(lines + _study_lines(studies, evidence=evidence))
     for index, source in enumerate(evidence, 1):
         lines.extend(["", str(index) + ". " + safe_text(source.get("title") or "Без названия")])
         lines.extend(_source_lines(source))

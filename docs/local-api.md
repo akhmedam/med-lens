@@ -4,9 +4,9 @@ The loopback API uses the same local pipeline as the CLI. BGE ranks fresh PubMed
 titles and abstracts. Qwen3.5-4B selects quotations for source-findings cards.
 Submission returns an ID immediately and
 clients poll progress and the structured result. One job may run at a time.
-The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v4`.
+The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v5`.
 The [Windows preview](windows-local-runtime.md) uses
-`medlens-llama-source-findings-v2`. Both use selector
+`medlens-llama-source-findings-v3`. Both use selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -100,6 +100,14 @@ original query ranks. `selected_pmids` preserves selection order. The
 has an `omission_reason`. Read the claims for the actual citations.
 System suggestions carry `topic_origin: suggested` and unknown completeness.
 An older report may omit `selection`.
+
+[`result.study_evidence`](study-evidence.md) groups complete sentences by
+`context_pmids`. Each study has its own `text_version_id`, `missing_fields`,
+`has_result` and `passages`. Resolve a passage using its `section_index`
+and half-open character offsets. Labels mark possible wording in that
+sentence. These excerpts can survive generation failure. Read
+`answer.claims` separately for the quotations actually selected by Qwen.
+Historical jobs may omit the entire object.
 
 For `POST /v1/requests`, a detected ambiguity or unsupported request returns
 `422 ambiguous_question` or `422 unsupported_question`. Use `error.message`

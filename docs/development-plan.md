@@ -14,7 +14,9 @@ unverified.
   preserve both search ranks, surface coverage gaps and keep retractions and
   expressions of concern out of answers. [Evidence selection](evidence-ranking.md)
   combines BGE similarity with topic coverage and preserves original ranks.
-  Grouping findings by study context and synthesis across articles remain open.
+  [Study passages](study-evidence.md) group complete sentences by article,
+  flag missing context and preserve literal qualifications. Synthesis across
+  articles remains open.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.

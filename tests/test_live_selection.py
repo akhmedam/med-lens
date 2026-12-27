@@ -1,13 +1,15 @@
 """Exercise selection through the real request and quotation pipeline with fake weights."""
 
 import json
+from pathlib import Path
+import runpy
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
 from medlens.api_contract import public_report
-from medlens.cli_output import render_result
+from medlens.cli_output import render_evidence, render_result
 from medlens.generation.context import build_context
 from medlens.ingestion.pubmed import PubMedError
 from medlens.inference.llama import _server_schema
@@ -97,6 +99,8 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual([r["omission_reason"] for r in result["selection"]["candidates"][1:]],
                          ["schema_limit", "schema_limit"])
         self.assertEqual({row["pmid"] for row in result["evidence"]}, {"1"})
+        self.assertEqual([s["pmid"] for s in result["study_evidence"]["studies"]], ["1"])
+        self.assertEqual(report["study_evidence"]["catalog_sha256"], report["answer"]["quote_catalog_sha256"])
         self.assertIn("PMID 2 · лимит схемы цитат", render_result({"result": result}))
         page = (self.live.root/"schema/report.html").read_text(encoding="utf-8")
         self.assertIn("PMID 3 · Quotation schema limit", page)
@@ -111,6 +115,7 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual(report["context"]["sources"], [])
         self.assertEqual(report["selection"]["omitted_pmids"], ["1", "2", "3"])
         self.assertEqual(report["selection"]["context_pmids"], [])
+        self.assertEqual(public_report(report)["study_evidence"]["studies"], [])
 
     def test_prompt_limit_preserves_dense_results_and_attempts_generation_once(self):
         selector = AutomaticSelector()
@@ -144,6 +149,7 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual(selection["source_limit"], 5)
         self.assertEqual(selection["selected_pmids"], ["1", "3", "4", "5", "6"])
         self.assertEqual(selection["context_pmids"], ["1", "3", "4"])
+        self.assertEqual([s["pmid"] for s in result["study_evidence"]["studies"]], ["1", "3", "4"])
         self.assertEqual(selection["omitted_pmids"], ["5", "6"])
         self.assertEqual(selection["topic_origin"], "suggested")
         self.assertEqual(selection["coverage_status"], "unknown")
@@ -162,6 +168,54 @@ class SelectionIntegrationTests(unittest.TestCase):
                       "BGE #3", "selection #2", "Incomplete PubMed search"):
             self.assertIn(label, page)
 
+    def test_exact_quote_with_unknowns_survives_runtime_failure_and_public_renderers(self):
+        def fail():
+            raise RuntimeError("PRIVATE")
+        self.live.runtime_factory = fail
+        article = paper("1", "Exercise").replace('Adult participants were randomized to agent R or placebo.',
+                                                 'The protocol was registered.')
+        article = article.replace("The fictional score fell by two points.", "Scores did not change &lt;R&gt;.")
+        report = self.live.run_request("unknown", [search_json(["1"], 1), xml(article)],
+            question="Does exercise improve sleep?", answer_style="source-findings")
+        self.assertEqual(report["status"], "failed")
+        packet = report["study_evidence"]
+        row = packet["studies"][0]["passages"][0]
+        row.update(debug="PRIVATE", source_path="/Users/PRIVATE")
+        row["fields"].append("PRIVATE")
+        packet["studies"].append({"pmid": "999", "diagnostic": "PRIVATE"})
+        result = public_report(report)
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        study, = result["study_evidence"]["studies"]
+        self.assertEqual(study["pmid"], "1")
+        self.assertIn("population", study["missing_fields"])
+        self.assertIn("comparison", study["missing_fields"])
+        self.assertTrue(study["passages"][0]["null_language"])
+        self.assertEqual(study["passages"][0]["quote"], "Scores did not change <R>.")
+        text = render_evidence({"result": result})
+        for value in ("Scores did not change <R>.", "Не распознано", "сравнение", "E1.Q1", "PMID 1"):
+            self.assertIn(value, text)
+        page = (self.live.root/"unknown/report.html").read_text(encoding="utf-8")
+        self.assertIn("Not identified in these excerpts", page)
+        self.assertIn("Scores did not change &lt;R&gt;.", page)
+        self.assertNotIn("<R>", page)
+
+    def test_audit_replays_both_searches_and_verifies_only_context_articles(self):
+        body = xml(*(paper(str(i), f"Article {i}") for i in range(1, 6)))
+        report = self.live.run_request("audit/run",
+            [search_json(["1", "2", "3"], 3), search_json(["4", "5"], 2), body],
+            question="Top 5 habits for sleep", answer_style="source-findings", generate=False)
+        self.assertEqual(report["status"], "complete", report.get("error"))
+        directory = self.live.root / "audit"
+        result = public_report(report)
+        job = {"request_id": "audit", "status": "succeeded", "request": {"generate": False},
+               "timing": {"cleanup_confirmed": True}, "result": result}
+        (directory / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        verify = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/verify_source_run.py"))["verify"]
+        counts = verify(directory)
+        self.assertEqual(counts["articles"], 5)
+        self.assertEqual(counts["verified_passages"], 6)
+        self.assertEqual(counts["verified_quotations"], 0)
+
     def test_empty_and_insufficient_coverage_are_reported_separately_from_search_completion(self):
         for name, events in (("nothing", [search_json([], 0)]),
                              ("one", [search_json(["1"], 1), xml(paper("1", "Exercise"))])):
@@ -169,6 +223,7 @@ class SelectionIntegrationTests(unittest.TestCase):
                                       answer_style="source-findings", generate=False)
             result = public_report(r)
             self.assertEqual(result["search"]["coverage"]["status"], "complete")
+            self.assertEqual(len(result["study_evidence"]["studies"]), int(name == "one"))
             self.assertEqual(result["selection"]["coverage_status"], "insufficient")
             self.assertIn("diet", result["selection"]["unmatched_topics"])
             self.assertIn("Охват тем недостаточен", render_result({"result": result}))

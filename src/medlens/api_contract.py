@@ -13,7 +13,7 @@ from typing import Optional
 from .pubmed_query import plan_query
 from .evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from .source_integrity import DESIGN_LABEL, STATUS_LABELS, answer_warnings
-from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K, SELECTION_POLICY,
+from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K, SELECTION_POLICY, STUDY_FIELDS,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
 
@@ -432,6 +432,29 @@ def _timings(source, names):
     return public
 
 
+def _study_evidence(packet, selection):
+    """Expose literal source sentences, never prompts or unrecognized labels."""
+    public = {'studies': []}
+    _numbers(packet, public, ('token_limit', 'quote_tokens'), integer=True, nonnegative=True)
+    for study in _dicts(packet.get('studies')):
+        if study.get('pmid') not in selection.get('context_pmids', []):
+            continue
+        item = _source_reference(study)
+        _booleans(study, item, ('has_result',))
+        item['missing_fields'] = [k for k in _string_list(study.get('missing_fields')) if k in STUDY_FIELDS]
+        item['passages'] = []
+        for row in _dicts(study.get('passages')):
+            passage = _citation(row)
+            _texts(row, passage, ('section',), nullable=True, metadata=True)
+            _booleans(row, passage, ('null_language', 'primary_language', 'exclusion'))
+            if row.get('role') in ('result', 'study_context', 'qualification', 'other'):
+                passage['role'] = row['role']
+            passage['fields'] = [k for k in _string_list(row.get('fields')) if k in STUDY_FIELDS]
+            item['passages'].append(passage)
+        public['studies'].append(item)
+    return public
+
+
 def public_report(report):
     """Project completed or partial pipeline artifacts into a JSON-safe API view.
 
@@ -458,6 +481,8 @@ def public_report(report):
     selection = _mapping(report.get('selection'))
     if selection.get('policy') == SELECTION_POLICY:
         result['selection'] = _selection(selection)
+        if isinstance(report.get('study_evidence'), dict):
+            result['study_evidence'] = _study_evidence(report['study_evidence'], result['selection'])
     _numbers(report, result, ('request_seconds',), nonnegative=True)
     _booleans(report, result, ('generate', 'runtime_closed', 'worker_reaped', 'deadline_exceeded'))
     native = _mapping(report.get('native_worker_cleanup'))

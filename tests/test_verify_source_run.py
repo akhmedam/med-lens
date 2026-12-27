@@ -59,6 +59,26 @@ class AuditTests(unittest.TestCase):
             with self.subTest(override=override), self.assertRaises((ValueError, KeyError)):
                 self.verify()
 
+    def test_study_audit_checks_complete_sentences_even_without_generation(self):
+        self.job["request"]["generate"] = False
+        result = self.job["result"]
+        result["answer"].update(claims=[], status="not_requested")
+        text = "A & B: αβγ."
+        row = {"citation_id": "E1", "section_index": 0, "source_path": self.citation["source_path"],
+               "section": None, "char_start": 0, "char_end": len(text)}
+        passage = {**row, "quote_id": "E1.Q1", "quote": text}
+        study = {"pmid": "10", "text_version_id": self.citation["text_version_id"], "passages": [passage]}
+        result.update(selection={"context_pmids": ["10"]}, study_evidence={"studies": [study]},
+                      evidence=[{**row, "pmid": "10", "text_version_id": study["text_version_id"], "text": text}])
+        self.assertEqual(self.verify()["verified_passages"], 1)
+        for change in ({"char_start": 7, "quote": "αβγ."}, {"section": "RESULTS"}, {"quote_id": "E1.Q2"}):
+            study["passages"] = [{**passage, **change}]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.verify()
+        study["passages"] = []
+        with self.assertRaises(ValueError):
+            self.verify()
+
     def test_no_vacuous_success_or_missing_cleanup(self):
         self.job["result"]["answer"].update(claims=[], status="not_requested")
         with self.assertRaisesRegex(ValueError, "No cited findings"):

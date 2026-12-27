@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from medlens.generation.context import section_sentence_spans
 from medlens.inference.profiles import strict_json
 from medlens.ingestion.snapshots import load_snapshot, SnapshotError
 from medlens.parsing.pubmed import parse_pubmed_xml
@@ -29,6 +30,46 @@ def verify_citation(citation, records):
             raise ValueError("Quotation or character offsets differ from the saved abstract")
 
 
+def verify_studies(result, records):
+    """Reconstruct every expected quote ID and span, including repeated text."""
+    if "study_evidence" not in result:
+        return 0
+    studies = result["study_evidence"]["studies"]
+    expected = result["selection"]["context_pmids"]
+    if [row["pmid"] for row in studies] != expected or len(set(expected)) != len(expected):
+        raise ValueError("Study PMIDs differ from context")
+    sources = result["evidence"]
+    if list(dict.fromkeys(row["pmid"] for row in sources)) != expected:
+        raise ValueError("Evidence PMIDs differ from context")
+    count = 0
+    for study in studies:
+        pmid = study["pmid"]
+        rows = []
+        for source in sources:
+            if source["pmid"] != pmid:
+                continue
+            verify_citation({**source, "matches": [source], "quote": source["text"]}, records)
+            section = records[pmid].abstract.sections[source["section_index"]]
+            spans = [s for s in section_sentence_spans(section.text)
+                     if source["char_start"] <= s["char_start"] < s["char_end"] <= source["char_end"]]
+            if (not spans or spans[0]["char_start"] != source["char_start"]
+                    or spans[-1]["char_end"] != source["char_end"]):
+                raise ValueError("Incomplete source sentences")
+            for n, span in enumerate(spans, 1):
+                rows.append({**span, "citation_id": source["citation_id"], "quote_id": f"{source['citation_id']}.Q{n}",
+                             "section": section.label, "section_index": section.index,
+                             "source_path": section.source_path, "quote": section.text[span["char_start"]:span["char_end"]]})
+        if not rows or len(rows) != len(study["passages"]):
+            raise ValueError("Incomplete study passages")
+        for row, passage in zip(rows, study["passages"]):
+            if any(passage[key] != value for key, value in row.items()):
+                raise ValueError("Study passage differs from original sentence")
+            verify_citation({**row, "pmid": pmid, "text_version_id": study["text_version_id"],
+                             "matches": [row]}, records)
+            count += 1
+    return count
+
+
 def verify(directory, response=None):
     job = strict_json((directory / "job.json").read_bytes())
     if (job["status"] != "succeeded" or job["timing"]["cleanup_confirmed"] is not True
@@ -44,7 +85,9 @@ def verify(directory, response=None):
     if manifest["snapshot_id"] != result["search"]["snapshot_id"]:
         raise ValueError("Job and saved snapshot differ")
     records = {}
-    for entry in manifest["responses"][1:]:
+    for entry in manifest["responses"]:
+        if entry["endpoint"] != "efetch.fcgi":
+            continue
         for record in parse_pubmed_xml(snapshot.responses[entry["file"]], source_file=entry["file"],
                 snapshot_id=manifest["snapshot_id"], retrieved_at=entry["retrieved_at"]):
             if record.pmid in records:
@@ -64,7 +107,7 @@ def verify(directory, response=None):
             raise ValueError("No cited findings to verify")
     elif count or result["answer"]["status"] != "not_requested":
         raise ValueError("Unexpected search-only answer")
-    return {"articles": len(records), "verified_quotations": count,
+    return {"articles": len(records), "verified_quotations": count, "verified_passages": verify_studies(result, records),
             "answer_status": result["answer"]["status"], "semantic_quality_checked": False}
 
 

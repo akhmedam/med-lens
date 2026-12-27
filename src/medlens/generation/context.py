@@ -30,11 +30,13 @@ class ContextConfig:
             raise ValueError("Context limits must be positive integers")
         if type(self.prefer_outcomes) is not bool:
             raise ValueError("prefer_outcomes must be boolean")
-        if self.selection_mode not in {"article-diversity", "results-methods"}:
+        if self.selection_mode not in {"article-diversity", "results-methods", "study-passages"}:
             raise ValueError("Unknown evidence selection mode")
         if type(self.max_articles) is not int or self.max_articles <= 0:
             raise ValueError("max_articles must be a positive integer")
-        if self.selection_mode == "results-methods" and (
+        if self.selection_mode == "study-passages" and self.max_articles > 3:
+            raise ValueError("Study passages support up to three articles")
+        if self.selection_mode != "article-diversity" and (
                 self.max_fragments > 6 or self.max_per_article > 2 or self.evidence_tokens > 4000):
             raise ValueError("Coverage selection preserves six fragments, two per article and 4000 tokens")
 
@@ -271,10 +273,19 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
     empty_tokens = len(tokenizer.encode(render_evidence([]), add_special_tokens=False))
     if empty_tokens > config.evidence_tokens:
         raise ValueError("Evidence budget cannot hold an empty payload")
-    coverage = config.selection_mode == "results-methods"
+    studies = config.selection_mode == "study-passages"
+    coverage = config.selection_mode != "article-diversity"
     if coverage and token_budget_reason([], tokenizer, config, indexed=True):
         raise ValueError("Evidence budget cannot hold an empty indexed payload")
-    if coverage:
+    if studies:
+        from .study_evidence import passage_priority, study_candidates
+        # Give each PMID a first pass before adding methods or another result.
+        eligible = source_order[:config.max_articles]
+        alternatives = {p: study_candidates(articles[p], grouped[p], skipped) for p in eligible}
+        schedule = [(ranks[p], p, n, sorted(alternatives[p],
+            key=lambda row: passage_priority(row, companion=bool(n))))
+            for n in range(config.max_per_article) for p in eligible]
+    elif coverage:
         schedule = []
         first_priority = {"results": 0, "unstructured": 1, "conclusions": 2, "methods": 3, "other": 4}
         for pmid in source_order[:config.max_articles]:
@@ -299,13 +310,14 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
             continue
         article = articles[pmid]
         for score, _, window in candidates:
-            if any(s["window_id"] == window["window_id"] for s in selected):
+            if not studies and any(s["window_id"] == window["window_id"] for s in selected):
                 continue
             if any(s.get("source_kind", "abstract") == window["kind"]
                    and s["section_index"] == window["section_index"]
                    and max(s["char_start"], window["char_start"]) < min(s["char_end"], window["char_end"])
                    for s in selected):
-                skipped.append({"window_id": window["window_id"], "reason": "overlapping-span"})
+                if not studies:
+                    skipped.append({"window_id": window["window_id"], "reason": "overlapping-span"})
                 continue
             date = next((d["iso_date"] for d in article.get("dates", [])
                          if d["kind"] == "journal_issue" and d.get("iso_date")), None)
@@ -316,6 +328,8 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
                     "source_path", "char_start", "char_end", "text", "provenance")},
                 "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/", "article_rank": article_rank,
                 "window_cosine": score}
+            if studies:
+                source["window_ids"] = window["window_ids"]
             if coverage:
                 source.update(source_sentence_metadata(article, window))
                 if not source["quote_sentence_spans"]:
@@ -331,6 +345,13 @@ def build_context(dataset, window_manifest, windows, ranking, scores, tokenizer,
                 continue
             sources.append(source)
             break
+    if studies:
+        # Present each study together. Recheck both serialized forms after
+        # renumbering, since even a permutation may change tokenization.
+        ordered = sorted(sources, key=lambda s: eligible.index(s["pmid"]))
+        ordered = [{**s, "citation_id": f"E{i}"} for i, s in enumerate(ordered, 1)]
+        if not token_budget_reason(ordered, tokenizer, config, indexed=True):
+            sources = ordered
     payload = render_evidence(sources)
     identity = {"schema_version": 1, "dataset_id": dataset.manifest["dataset_id"],
         "window_artifact_id": window_manifest["artifact_id"], "article_ranking": list(ranking),

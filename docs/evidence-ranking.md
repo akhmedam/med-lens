@@ -64,7 +64,9 @@ first occurrence breaking ties. Completeness stays `unknown`.
 
 ## Fitting the quotation selector
 
-The existing selector accepts three articles, six whole excerpts, two
+The [study passage policy](study-evidence.md) visits each contributing
+article before choosing companion excerpts. The selector accepts up to
+three articles, six whole excerpts, two
 excerpts per article and 4,000 evidence tokens. The full prompt must fit
 6,500 tokens, and the decoding schema must fit the engine's byte and
 structure limits. Before loading Qwen, the live pipeline drops the last

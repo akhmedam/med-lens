@@ -13,7 +13,7 @@ and measurements; they do not select the current application policy.
 | Candidates and display | Default 100 candidates and top-10 articles; request limits 1–300 and 1–10 |
 | Ranking | Pinned BGE-base-en-v1.5 on MPS; maximum-window cosine similarity per article |
 | Answer format | Source-findings cards: exact study-context and finding quotations |
-| Application / selector policy | `medlens-mvp-source-findings-v4` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
+| Application / selector policy | `medlens-mvp-source-findings-v5` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
 | Request budget | 180 s total (175 s work + 3 s cleanup + 2 s delivery), starting before validation/admission |
 | Generator | Pinned Qwen3.5-4B four-bit artifact in the isolated MLX runtime |
 | Reranking and fallback | No additional reranker; no automatic model/backend or stale-source fallback |
@@ -58,7 +58,8 @@ an upstream failure is not replaced with an older successful collection.
 
 The [evidence ranking](evidence-ranking.md) selects up to three focused
 sources or five overview and list sources. The ranked display retains up to
-ten articles. Qwen selects exact sentence IDs and applicability in one bounded
+ten articles. [Study passages](study-evidence.md) group source sentences and
+mark missing details. Qwen selects exact sentence IDs and applicability in one bounded
 call over up to three articles with up to two fragments each. The selector
 also requires recognized primary-null
 findings and applies bounded postselection endpoint checks. These vetoes preserve
