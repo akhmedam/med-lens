@@ -93,7 +93,8 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             "reranking/listwise.py", "inference/qwen.py", "inference/metal.py", "inference/backends.py",
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
             "inference/llama.py", "inference/llama_server.py",
-            "generation/compact.py", "generation/context.py",
+            "generation/compact.py", "generation/context.py", "generation/study_fields.py",
+            "generation/study_evidence.py",
             "generation/answers.py", "generation/reviews.py", "generation/contracts.py", "generation/quotes.py")}
     for name in ("generation/source_scope.py", "generation/source_findings.py"):
         path = Path(__file__).parent / name
@@ -103,7 +104,8 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             implementation[name] = hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
     # Keep frozen offline experiments on the original one-article policy.
     # The current quotation selector supports at most three article slots.
-    context_config = (ContextConfig(selection_mode="results-methods", max_articles=CONTEXT_LIMIT if research_plan else 1)
+    context_config = (ContextConfig(selection_mode="study-passages" if research_plan else "results-methods",
+                                   max_articles=CONTEXT_LIMIT if research_plan else 1)
         if answer_style == "source-findings" else None)
     identity = {"question": question, "dataset_id": index.dataset.manifest["dataset_id"],
         "window_artifact_id": index.window_manifest["artifact_id"],
@@ -140,12 +142,16 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             if context_config:
                 shortlist = shortlist[:context_config.max_articles]
             shortlist = [p for p in shortlist if p not in dropped]
-        report["context"] = build_context(
+        context = build_context(
             index.dataset, index.window_manifest, index.windows,
             ranking, scores, tokenizer, info, config=context_config, selected_pmids=shortlist,
         )
+        if selection is not None and context_config:
+            from medlens.generation.study_evidence import study_evidence
+            report["study_evidence"] = study_evidence(context, index, tokenizer)
+        report["context"] = context
         if selection is not None:
-            used = list(dict.fromkeys(row["pmid"] for row in report["context"]["sources"]))
+            used = list(dict.fromkeys(row["pmid"] for row in context["sources"]))
             selection["context_pmids"] = used
             omitted = [p for p in selection["selected_pmids"] if p not in used]
             selection["omitted_pmids"] = omitted

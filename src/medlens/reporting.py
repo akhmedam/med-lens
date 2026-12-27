@@ -76,6 +76,40 @@ def _selection_summary(selection):
     return parts
 
 
+def _study_details(packet, sources):
+    """Keep automatic tags separate from any model-selected answer."""
+    titles = {s['pmid']: s.get('title') for s in sources}
+    parts = ['<h2>Study passages</h2>',
+             '<p>Automatic labels point to wording in these excerpts. They can miss details or '
+             'misclassify them. Read the full sentence and check the paper before interpreting it.</p>']
+    if 'quote_tokens' in packet:
+        parts.append('<p class="muted">Quote catalog · ' + escape(str(packet['quote_tokens']))
+                     + ' / ' + escape(str(packet['token_limit'])) + ' tokens</p>')
+    for study in packet['studies']:
+        pmid = study['pmid']
+        parts.append('<article><h3>' + pubmed_link(pmid, titles.get(pmid) or 'Untitled article') + '</h3>'
+                     + '<p class="muted">PMID ' + escape(pmid) + ' · text version <code>'
+                     + escape(study['text_version_id']) + '</code></p>')
+        if not study['has_result']:
+            parts.append('<p>No result detected in these excerpts.</p>')
+        if study['missing_fields']:
+            parts.append('<p><strong>Not identified in these excerpts</strong> · '
+                         + escape(', '.join(study['missing_fields']).replace('_', ' ')) + '</p>')
+        for row in study['passages']:
+            tags = [row['role'], *row['fields']]
+            if row['exclusion']:
+                tags.append('exclusion mentioned')
+            if row['null_language']:
+                tags.append('possible null or nonsignificant result')
+            parts.append('<p><strong>' + escape(row['quote_id']) + '</strong> · '
+                + escape(row['section'] or 'Unstructured abstract') + ' #' + escape(str(row['section_index']))
+                + ' · characters [' + escape(str(row['char_start'])) + ', ' + escape(str(row['char_end'])) + ')'
+                + '<br><span class="muted">' + escape(' · '.join(tags).replace('_', ' ')) + '</span></p>'
+                + '<blockquote>' + escape(row['quote']) + '</blockquote>')
+        parts.append('</article>')
+    return parts
+
+
 def render_report(report):
     parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -178,6 +212,10 @@ def render_report(report):
             parts.append('</article>')
         if answer.get('limitations'):
             parts.append('<p>Limitations: ' + escape(', '.join(answer['limitations']).replace('_', ' ')) + '.</p>')
+    sources = report.get('context', {}).get('sources', [])
+    packet = report.get('study_evidence', {})
+    if packet.get('studies'):
+        parts.extend(_study_details(packet, sources))
     parts.append('<h2>Articles</h2>')
     hits = report.get('retrieval', {}).get('results', [])
     ranking = report.get('reranking', {}).get('ranking', [h['pmid'] for h in hits])
@@ -198,15 +236,16 @@ def render_report(report):
         parts.append('<article>' + pubmed_link(pmid, f'{n}. {hit.get("title") or "Untitled article"}')
             + '<p class="muted">PMID ' + escape(pmid) + ' · cosine similarity '
             + format(hit['score'], '.3f') + note + '</p></article>')
-    parts.append('<h2>Selected source excerpts</h2><p>These are retrieved source passages, '
-        'not a judgment of relevance or a verified answer.</p>')
-    sources = report.get('context', {}).get('sources', [])
+    if not packet.get('studies'):
+        parts.append('<h2>Selected source excerpts</h2><p>These are retrieved source passages, '
+            'not a judgment of relevance or a verified answer.</p>')
     if not sources:
         parts.append('<p>No source excerpts are available.</p>')
-    for source in sources:
-        parts.append('<article><p>' + source_link(source, source['citation_id'] + ' · ' + (source.get('title') or 'Untitled article'))
-            + '</p><p class="muted">' + escape(source.get('section') or 'Unstructured abstract')
-            + ' · source characters ' + str(source['char_start']) + '–' + str(source['char_end'])
-            + '</p><blockquote>' + escape(source['text']) + '</blockquote></article>')
+    elif not packet.get('studies'):
+        for source in sources:
+            parts.append('<article><p>' + source_link(source, source['citation_id'] + ' · ' + (source.get('title') or 'Untitled article'))
+                + '</p><p class="muted">' + escape(source.get('section') or 'Unstructured abstract')
+                + ' · source characters ' + str(source['char_start']) + '–' + str(source['char_end'])
+                + '</p><blockquote>' + escape(source['text']) + '</blockquote></article>')
     parts.append('<p class="muted">Execution status: ' + escape(report.get('status', 'running')) + '</p></html>')
     return '\n'.join(parts)

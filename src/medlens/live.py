@@ -188,6 +188,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                 answer={'status':'insufficient_evidence' if generate else 'not_requested',
                         'reason':'no-eligible-sources' if sources else 'empty-pubmed-result',
                         'claims':[], 'model_calls':[]})
+            if answer_style == 'source-findings':
+                report['study_evidence'] = {'studies': []}
             if partial:
                 report['answer']['warnings'] = answer_warnings(True, ())
         else:
