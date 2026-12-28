@@ -1,7 +1,8 @@
 # MedLens
 
 MedLens searches PubMed for an English biomedical question, ranks papers locally,
-and presents findings as exact source quotations with citations and study context.
+and drafts a [cited English summary](docs/local-synthesis.md) from selected
+study results. Readers can inspect the original quotations and study context.
 It provides an interactive terminal and a local HTTP API.
 
 This is a research tool. Source selection can make scientific or scope errors;
@@ -83,9 +84,10 @@ See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.m
    question or five for an overview or list. See which topics were mentioned and
    which articles supplied excerpts. Inspect [study passages](docs/study-evidence.md)
    with sentence-level source locations, automatic labels and missing details.
-6. Qwen3.5-4B on MLX or llama.cpp selects quotations from up to three articles
-   in one call. MedLens checks quotation and citation identity. Scientific
-   relevance and completeness still require review.
+6. Qwen3.5-4B on MLX or llama.cpp selects quotations from up to three articles.
+   The same loaded model groups the accepted results in a second local call.
+   If the summary fails, readers can still inspect the quotations. Scientific
+   relevance, interpretation and completeness require review.
 
 Unchanged passages reuse cached embeddings. Models, caches, source snapshots and
 request outputs stay in local directories excluded from Git.

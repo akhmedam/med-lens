@@ -1,6 +1,6 @@
 # Request isolation and source-selection limits
 
-The current MLX application policy is `medlens-mvp-source-findings-v5`, with selector
+The current MLX application policy is `medlens-mvp-source-findings-v6`, with selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. The CLI and local API share these
 rules. This page describes implementation and consumed development observations;
 it does not replace a frozen confirmation record or establish clinical quality.
@@ -34,8 +34,10 @@ stay separate. Closing an HTTP connection does not cancel work. Stopping the
 API server drains accepted work under its existing deadline. There is no
 manual cancel endpoint.
 
-On timeout, job execution is `failed` with `search_timeout`, and the answer is
-`not_completed`. It is not a completed `insufficient_evidence` selection. An
+On timeout, job execution is `failed` with `search_timeout`. The answer is
+`not_completed` unless the worker saved its completed quotation selection
+before synthesis. The supervisor can recover that request-bound selection
+after confirmed cleanup while preserving the original timeout error. An
 incomplete request must retain its failure in operational and usefulness counts;
 it cannot be credited as an appropriate scientific abstention.
 
@@ -69,14 +71,17 @@ source sentence IDs and article/text-version bindings are preserved.
 Before loading Qwen, the application checks the prompt and decoding schema.
 If either exceeds its budget, it drops the last contributing article from
 the [shortlist context](evidence-ranking.md), rebuilds whole excerpts and
-records the omitted PMID and reason. Model errors and invalid responses
-never cause a second inference attempt.
+records the omitted PMID and reason. Neither inference stage retries errors.
 
 One bounded Qwen4B call chooses scope/finding IDs and one of eight applicability
 decisions. Only the explicit `answers_question` decision can admit a card;
 program checks can demote it. Recognized source-scope vetoes remove an article
 from the selector menu while retaining its audit record. The program does not
 promote an indirect or uncertain decision into an answer.
+
+The [synthesis stage](local-synthesis.md) runs only after a nonempty
+selection. It uses the same loaded model, original deadline and a separate
+bounded prompt. Budget failures at this point leave the selection intact.
 
 Generic checks distinguish actual findings from aims or procedures, a treatment
 effect from correlation between endpoint changes, prevention from established-

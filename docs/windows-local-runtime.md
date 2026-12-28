@@ -66,11 +66,13 @@ from a generation run. With generation enabled, the worker uses the pinned
 Qwen tokenizer and sends token IDs directly to one authenticated server on
 `127.0.0.1` in offline mode. It checks the build, model, layer placement,
 token counts, stop reason and decoded output. The context limit is 8,192
-tokens, with at most 6,500 prompt tokens and 768 tokens for source selection.
+tokens per call, with at most 6,500 input tokens and 768 output tokens for
+each of quotation selection and [synthesis](local-synthesis.md). Both
+calls share one server and one deadline.
 The shared pipeline still validates identifiers, quotations and offsets.
 The [request deadline](request-reliability.md) includes process cleanup.
 
-The job policy `medlens-llama-source-findings-v3` records the configured
+The job policy `medlens-llama-source-findings-v4` records the configured
 device. The private run report records actual runtime use, including a zero
 load count on search-only requests. The existing macOS MLX/MPS policy, pins
 and setup remain in place. Native Apple Silicon verification is pending.

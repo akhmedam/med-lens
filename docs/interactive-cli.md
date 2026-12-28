@@ -33,9 +33,13 @@ same flags work with `--plan-only` for offline inspection.
 
 Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
-`medlens-mvp-source-findings-v5` for MLX and `medlens-llama-source-findings-v3`
+`medlens-mvp-source-findings-v6` for MLX and `medlens-llama-source-findings-v4`
 for llama.cpp. Exact quotations are selected by
-`source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` in one bounded model call.
+`source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. A second
+call to the same runtime prepares a [partial English summary](local-synthesis.md).
+In HTML exports, follow a citation ID to its quotation. The complete CLI
+output remains available below the summary. If synthesis fails, read the
+fallback message and the original source cards.
 
 ```text
 Вопрос> How does NLRP3 inflammasome activation contribute to pancreatic beta-cell dysfunction in type 2 diabetes?
@@ -122,8 +126,8 @@ failure exits 2, other job failure exits 1, and interruption exits 130. Partial
 findings and insufficient evidence can be successful executions: read answer
 status separately. Uncertain cleanup/storage stops admission instead of
 starting another job. A deadline failure exits 1 in one-shot mode and reports
-`search_timeout` / `not_completed`; it is not a successful insufficient-evidence
-answer. See [request reliability](request-reliability.md).
+`search_timeout`. A timeout during synthesis can retain the partial quotation
+display. See [request reliability](request-reliability.md).
 
 Nonempty source-findings displays remain `partial`. Exact quotations do not
 prove support for the requested comparison or completeness. Independent semantic

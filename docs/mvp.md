@@ -12,8 +12,8 @@ and measurements; they do not select the current application policy.
 | Acquisition | Fresh bounded PubMed title/abstract search for every request |
 | Candidates and display | Default 100 candidates and top-10 articles; request limits 1–300 and 1–10 |
 | Ranking | Pinned BGE-base-en-v1.5 on MPS; maximum-window cosine similarity per article |
-| Answer format | Source-findings cards: exact study-context and finding quotations |
-| Application / selector policy | `medlens-mvp-source-findings-v5` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
+| Answer format | Partial English synthesis plus exact study-context and finding quotations |
+| Application / selector policy | `medlens-mvp-source-findings-v6` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
 | Request budget | 180 s total (175 s work + 3 s cleanup + 2 s delivery), starting before validation/admission |
 | Generator | Pinned Qwen3.5-4B four-bit artifact in the isolated MLX runtime |
 | Reranking and fallback | No additional reranker; no automatic model/backend or stale-source fallback |
@@ -66,6 +66,7 @@ findings and applies bounded postselection endpoint checks. These vetoes preserv
 uncertainty and do not certify clinical support. Program checks exclude recognized
 scope mismatches and objective- or
 procedure-only findings; they do not establish positive scientific support.
+A second call to the loaded model produces a [local summary](local-synthesis.md).
 Cards retain source titles, study context, findings, citations and applicability
 cautions. A nonempty answer remains `partial`: exact quotation identity does
 not certify support for the question or completeness. `independent_validation`
@@ -82,8 +83,8 @@ An API server shutdown waits for the active job under its existing deadline.
 Public reports exclude raw prompts, runtime paths and diagnostic exceptions.
 Private run artifacts remain local.
 
-A deadline failure has execution status `failed` and answer status
-`not_completed`. It is not `insufficient_evidence` and cannot count as a
+A deadline failure has execution status `failed`. A saved quotation selection
+may survive a timeout during synthesis. A deadline failure cannot count as a
 scientifically appropriate abstention. The enforced work/cleanup boundaries do
 not establish a client-latency SLA: HTTP polling, response receipt and CLI output
 are measured explicitly. See [request reliability](request-reliability.md).
