@@ -13,6 +13,7 @@ from typing import Optional
 from .pubmed_query import plan_query
 from .evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from .source_integrity import DESIGN_LABEL, STATUS_LABELS, answer_warnings
+from .synthesis_contract import public_synthesis
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K, SELECTION_POLICY, STUDY_FIELDS,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
@@ -73,7 +74,7 @@ _LICENSE_URI = re.compile(
 _TIMINGS = {
     'query_encoder_constructor_seconds', 'query_encode_seconds', 'dense_search_seconds',
     'retrieval_seconds', 'context_seconds', 'reranking_seconds', 'answer_seconds',
-    'pipeline_seconds',
+    'pipeline_seconds', 'synthesis_seconds',
 }
 # These are fixed program branch codes, never exception messages or model text.
 _SAFE_ANSWER_REASONS = frozenset({
@@ -229,6 +230,12 @@ def _answer(source):
     if (source.get('status') != 'validation_failed' and isinstance(reason, str)
             and reason in _SAFE_ANSWER_REASONS):
         public['reason'] = reason
+    if (source.get('answer_style') == 'source-findings' and source.get('status') == 'partial'
+            and source.get('quote_identity_verified') is True and public['claims']
+            and isinstance(source.get('synthesis'), dict)):
+        public['synthesis'] = public_synthesis(source['synthesis'], public['claims'])
+        public['generated_factual_prose'] = public['synthesis']['status'] == 'partial'
+        public['semantic_support_verified'] = public['answer_completeness_established'] = False
     # No draft, model calls, prompt payload, review internals or raw error reason.
     return public
 

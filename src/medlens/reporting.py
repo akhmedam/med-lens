@@ -6,6 +6,7 @@ import re
 
 from medlens.evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from medlens.source_integrity import STATUS_LABELS
+from medlens.synthesis_contract import FALLBACKS, KINDS, LIMITS, SIGNALS, grouped_findings
 
 
 def pubmed_link(pmid, label):
@@ -110,6 +111,65 @@ def _study_details(packet, sources):
     return parts
 
 
+def _summary_html(packet):
+    if packet.get("status") != "partial":
+        message = FALLBACKS.get(packet.get("reason"), FALLBACKS["invalid_output"])
+        return ["<aside>" + message + " The original quotations are available below.</aside>"]
+
+    def statement(row):
+        links = [f'<a href="#quote-{escape(q)}">{escape(q)}</a>' for q in row["quote_ids"]]
+        return escape(row["text"]) + " [" + ", ".join(links) + "]"
+
+    parts = ["<h3>Research summary · partial</h3>", "<p>" + statement(packet["summary"]) + "</p>"]
+    for group in grouped_findings(packet["findings"]):
+        parts.append("<h3>" + escape(group[0]["topic"]) + "</h3><ul>")
+        for row in group:
+            label = KINDS[row["kind"]] + " · " + SIGNALS[row["signal"]]
+            parts.append('<li>' + statement(row) + ' <span class="muted">(' + label + ')</span></li>')
+        parts.append("</ul>")
+    if "fewer_topics" in packet["limitations"]:
+        parts.append("<p>Covered " + escape(str(packet['topic_count'])) + " of "
+                     + escape(str(packet['requested_count'])) + " requested themes.</p>")
+    parts.append("<h3>Limitations</h3><ul>")
+    parts.extend("<li>" + LIMITS[key] + "</li>" for key in packet["limitations"])
+    return [*parts, "</ul>"]
+
+
+def public_summary_page(result, transcript):
+    """Render a public CLI export with local citation links and a complete transcript."""
+    answer = result["answer"]
+    parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width, initial-scale=1">',
+             '<title>MedLens · Research summary</title><style>',
+             'body{max-width:52rem;margin:3rem auto;padding:0 1.25rem;font:17px/1.6 system-ui;'
+             'color:#17363c;overflow-wrap:anywhere}h1{font-size:clamp(1.6rem,4vw,2.4rem);line-height:1.2}'
+             'h3{margin:1.7rem 0 .45rem}a,summary{color:#00675e}a{text-underline-offset:.18em}'
+             'li{margin:.4em 0}article{border-top:1px solid #c9dcd9;padding:1em 0}'
+             'aside{background:#fff4d8;padding:1em}blockquote{margin:.4em 0;border-left:3px solid #4f918d;'
+             'padding:.35em 1em;white-space:pre-wrap}:target{background:#dcf4ee;scroll-margin-top:2em}'
+             '.muted{color:#526a70;font-size:.92em}summary{cursor:pointer}pre{white-space:pre-wrap}',
+             '</style><body><strong>MedLens</strong><h1>' + escape(result.get("question", "")) + '</h1>',
+             '<aside>AI-generated research summary. Scientific support and completeness require review.</aside>']
+    for warning in answer.get("warnings", []):
+        parts.append('<aside>' + escape(warning["message"]) + '</aside>')
+    parts.extend(_summary_html(answer["synthesis"]))
+    parts.append('<h2>Source quotations</h2>')
+    for claim in answer["claims"]:
+        pmid = claim["source_article_id"]
+        parts.append('<article><strong>' + pubmed_link(pmid, claim.get("source_title") or "PMID " + pmid)
+                     + '</strong> · PMID ' + escape(pmid))
+        for caution in claim.get("scope_cautions", []):
+            parts.append('<p>' + escape(caution.get("message") or caution.get("code", "")) + '</p>')
+        for citation in claim["citations"]:
+            qid = escape(citation["quote_id"])
+            parts.append(f'<blockquote id="quote-{qid}"><strong>{qid}</strong> '
+                         + escape(citation["quote"]) + '</blockquote>')
+        parts.append('</article>')
+    parts.append('<details><summary>Full CLI output and study passages</summary><pre lang="ru">'
+                 + escape(transcript) + '</pre></details></body></html>')
+    return '\n'.join(parts)
+
+
 def render_report(report):
     parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -195,6 +255,10 @@ def render_report(report):
             parts.append('<aside>' + ('Partial research draft' if status == 'partial' else 'Research draft')
                 + ' — requires independent review. Exact quotations do not guarantee that a claim follows from them. '
                 'The same model generated and reviewed these claims.</aside>')
+        packet = answer.get('synthesis')
+        if packet:
+            parts.extend(_summary_html(packet))
+            parts.append('<h3>Source quotations</h3>')
         source_titles = {source['pmid']: source.get('title') for source in report.get('context', {}).get('sources', [])}
         for claim in answer['claims']:
             if findings:
@@ -207,10 +271,12 @@ def render_report(report):
             else:
                 parts.append('<article><p>' + escape(claim['text']) + '</p>')
             for citation in claim['citations']:
-                parts.append(source_link(citation, citation['citation_id'])
-                    + '<blockquote>' + escape(citation['quote']) + '</blockquote>')
+                qid = citation.get('quote_id')
+                anchor = ' id="quote-' + escape(qid) + '"' if packet and qid else ''
+                parts.append('<div' + anchor + '>' + source_link(citation, qid if anchor else citation['citation_id'])
+                    + '<blockquote>' + escape(citation['quote']) + '</blockquote></div>')
             parts.append('</article>')
-        if answer.get('limitations'):
+        if answer.get('limitations') and (not packet or packet.get('status') != 'partial'):
             parts.append('<p>Limitations: ' + escape(', '.join(answer['limitations']).replace('_', ' ')) + '.</p>')
     sources = report.get('context', {}).get('sources', [])
     packet = report.get('study_evidence', {})

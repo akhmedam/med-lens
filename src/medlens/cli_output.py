@@ -3,6 +3,7 @@
 import math
 
 from .source_integrity import STATUS_LABELS
+from .synthesis_contract import FALLBACKS, KINDS, LIMITS, SIGNALS, grouped_findings
 
 
 _JOB_STATUSES = {
@@ -72,12 +73,35 @@ def _source_lines(source):
     return lines
 
 
+def _synthesis_lines(packet):
+    if packet.get("status") != "partial":
+        message = FALLBACKS.get(packet.get("reason"), FALLBACKS["invalid_output"])
+        return ["", message + " The original quotations are available below."]
+
+    def statement(row):
+        return safe_text(row["text"]) + " [" + ", ".join(map(safe_text, row["quote_ids"])) + "]"
+
+    lines = ["", "Research summary · partial", statement(packet["summary"])]
+    for group in grouped_findings(packet["findings"]):
+        lines.append("\n" + safe_text(group[0]["topic"]))
+        for row in group:
+            label = KINDS[row["kind"]] + " · " + SIGNALS[row["signal"]]
+            lines.append("  • " + statement(row) + " (" + label + ")")
+    if "fewer_topics" in packet["limitations"]:
+        lines.append(f"\nCovered {packet['topic_count']} of {packet['requested_count']} requested themes.")
+    lines.append("\nLimitations")
+    lines.extend("  • " + LIMITS[code] for code in packet["limitations"])
+    return lines
+
+
 def _answer_lines(answer):
     status = answer.get("status")
     findings = answer.get("answer_style") == "source-findings"
     label = _label(_ANSWER_STATUSES, status, "не сформирован")
     if findings and status in {"answered", "partial"}:
         label = "частичная подборка цитат" if status == "partial" else "подборка цитат"
+        if _mapping(answer.get("synthesis")).get("status") == "partial":
+            label = "частичный ответ по отобранным цитатам"
     lines = ["Ответ: " + label]
     for warning in _rows(answer.get("warnings")):
         if warning.get("code") == "incomplete_pubmed_search":
@@ -95,6 +119,10 @@ def _answer_lines(answer):
             lines.append("Семантическая поддержка утверждений не подтверждена.")
         if answer.get("answer_completeness_established") is False:
             lines.append("Полнота ответа не установлена.")
+        packet = _mapping(answer.get("synthesis"))
+        if packet:
+            lines.extend(_synthesis_lines(packet))
+            lines.append("\nSource quotations")
         claims = _rows(answer.get("claims"))
         for index, claim in enumerate(claims, 1):
             title = claim.get("source_title") if findings else claim.get("text")
@@ -106,7 +134,8 @@ def _answer_lines(answer):
             for citation in _rows(claim.get("citations")):
                 lines.extend(_source_lines(citation))
                 if "quote" in citation:
-                    lines.append("  Цитата: " + safe_text(citation["quote"]))
+                    ref = safe_text(citation.get("quote_id")) if packet else ""
+                    lines.append("  " + (f"[{ref}] " if ref else "Цитата: ") + safe_text(citation["quote"]))
         if not claims:
             lines.append("Утверждения отсутствуют.")
     elif status == "insufficient_evidence":
@@ -114,7 +143,8 @@ def _answer_lines(answer):
         reason = answer.get("reason")
         if isinstance(reason, str) and reason in _ABSTENTION_REASONS:
             lines.append(_ABSTENTION_REASONS[reason])
-    if isinstance(answer.get("limitations"), list) and answer["limitations"]:
+    if (isinstance(answer.get("limitations"), list) and answer["limitations"]
+            and _mapping(answer.get("synthesis")).get("status") != "partial"):
         lines.append("Ограничения: " + "; ".join(safe_text(item) for item in answer["limitations"]))
     return lines
 

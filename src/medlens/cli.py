@@ -39,6 +39,7 @@ STAGES = {
     'context-complete': 'Доказательства отобраны', 'reranking': 'Переранжирование',
     'reranking-complete': 'Переранжирование завершено',
     'answer': 'Отбор цитат из источников',
+    'synthesis': 'Подготовка ответа по отобранным цитатам',
     'complete': 'Завершение задания и освобождение ресурсов',
     'runtime-cleanup': 'Освобождение модели', 'unknown': 'Выполнение запроса',
 }
@@ -57,6 +58,11 @@ def export_job(job, destination):
                 '<title>MedLens</title><style>body{max-width:70rem;margin:2rem auto;'
                 'padding:0 1rem;font:16px/1.5 system-ui}pre{white-space:pre-wrap;'
                 'overflow-wrap:anywhere}</style><body><pre>' + escape(text) + '</pre></body></html>\n')
+        result = job.get('result') or {}
+        packet = (result.get('answer') or {}).get('synthesis')
+        if isinstance(packet, dict) and packet.get('status') == 'partial':
+            from .reporting import public_summary_page
+            body = public_summary_page(result, text)
     else:
         raise ValueError('Укажите расширение .html или .json.')
     # Serialize before touching the destination; exclusive creation also rejects links.
