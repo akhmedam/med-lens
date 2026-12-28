@@ -1,12 +1,12 @@
 # Local research API
 
 The loopback API uses the same local pipeline as the CLI. BGE ranks fresh PubMed
-titles and abstracts. Qwen3.5-4B selects quotations for source-findings cards.
+titles and abstracts. Qwen3.5-4B selects quotations and summarizes admitted results.
 Submission returns an ID immediately and
 clients poll progress and the structured result. One job may run at a time.
-The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v5`.
+The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v6`.
 The [Windows preview](windows-local-runtime.md) uses
-`medlens-llama-source-findings-v3`. Both use selector
+`medlens-llama-source-findings-v4`. Both use selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -130,15 +130,20 @@ compatibility does not permit new draft requests or relabel old outputs.
 Job `status` tracks execution. `result.status` preserves pipeline status, while
 `result.answer.status` describes the source-finding outcome. A successful job may
 contain a `partial` quotation display, an insufficient-evidence answer or a
-search-only result. A validation failure produces a failed job with
+search-only result. A selector validation failure produces a failed job with
 `answer_validation_failed`; available articles/evidence remain in `result`.
 
-An admitted job exceeding the shared deadline fails with `search_timeout`. Its
-answer status is `not_completed`, with no completed findings. This failure is
-distinct from a completed `insufficient_evidence` selection and is never counted
-as an evidence abstention. Available partial artifacts remain diagnostic output.
+Read [`result.answer.synthesis`](local-synthesis.md) separately. For a
+`partial` summary, map each `quote_ids` entry to `answer.claims[].citations[].quote_id`.
+The `unavailable` and `insufficient_evidence` synthesis states preserve
+the earlier quotations. The object is absent for search-only requests,
+empty selections and older reports.
 
-Qwen selects exact source quotations rather than writing factual synthesis.
+An admitted job exceeding the deadline fails with `search_timeout`.
+Its answer is `not_completed` unless the worker already saved a verified
+quotation selection before synthesis. In that case the job can retain those
+`partial` quotations with an unavailable summary. Always show the job error.
+
 Cards retain study context, findings, source titles, citations and applicability
 cautions. Nonempty answers remain `partial`; quote identity does not certify
 semantic support or completeness. `independent_validation` remains false. The

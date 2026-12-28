@@ -1,7 +1,7 @@
 # Development plan
 
 The CLI and loopback API share a pipeline for fresh PubMed titles and abstracts,
-BGE ranking and Qwen3.5-4B quotation selection. The [Apple Silicon setup](adr/0007-unified-mvp-policy.md)
+BGE ranking and Qwen3.5-4B quotation selection and synthesis. The [Apple Silicon setup](adr/0007-unified-mvp-policy.md)
 uses MPS and MLX. The [Windows preview](windows-local-runtime.md) runs BGE on
 CPU and Qwen on Vulkan or CPU. Nonempty findings remain partial and independently
 unverified.
@@ -15,8 +15,9 @@ unverified.
   expressions of concern out of answers. [Evidence selection](evidence-ranking.md)
   combines BGE similarity with topic coverage and preserves original ranks.
   [Study passages](study-evidence.md) group complete sentences by article,
-  flag missing context and preserve literal qualifications. Synthesis across
-  articles remains open.
+  flag missing context and preserve literal qualifications.
+  [Local synthesis](local-synthesis.md) groups admitted results by theme.
+  Claim-level scientific support and native acceptance remain open.
 
 - The [pipeline baseline](pipeline-baseline.md) records retrieval and evidence
   behavior, offline regression checks and the provenance of the H6 measurements.

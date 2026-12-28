@@ -64,6 +64,7 @@ whole paper. No direction is converted into a treatment recommendation.
 
 The packet is available before inference. Scope checks or Qwen may reject a
 prepared article. Only `answer.claims` describes model-selected quotations.
+The [local synthesis](local-synthesis.md) cites result IDs from these claims.
 The English sentence splitter can miss abbreviations and unusual casing.
 Lexical tags can miss synonyms or confuse wording about study design,
 outcomes and prior research. No independent support or causal assessment

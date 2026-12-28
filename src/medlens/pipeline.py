@@ -94,7 +94,7 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             "inference/mlx.py", "inference/mlx_worker.py", "inference/profiles.py", "inference/structured.py",
             "inference/llama.py", "inference/llama_server.py",
             "generation/compact.py", "generation/context.py", "generation/study_fields.py",
-            "generation/study_evidence.py",
+            "generation/study_evidence.py", "generation/synthesis.py", "synthesis_contract.py",
             "generation/answers.py", "generation/reviews.py", "generation/contracts.py", "generation/quotes.py")}
     for name in ("generation/source_scope.py", "generation/source_findings.py"):
         path = Path(__file__).parent / name
@@ -263,6 +263,23 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         warnings = answer_warnings(index.dataset.manifest.get("partial_search"), corrected & context_pmids)
         if warnings:
             report["answer"]["warnings"] = warnings
+        answer = report["answer"]
+        if (generate and research_plan is not None and answer_style == "source-findings"
+                and answer["status"] == "partial" and answer["claims"]):
+            from medlens.generation.synthesis import synthesize
+            from medlens.synthesis_contract import fallback
+            # Publish the accepted quotations before calling the same runtime.
+            save("synthesis")
+            synthesis_start = perf_counter()
+            try:
+                packet = synthesize(research_plan, answer, report["study_evidence"],
+                                    report["selection"], index.articles, runtime)
+            except (Exception, KeyboardInterrupt):
+                answer["synthesis"] = fallback("generation_failed")
+                raise
+            answer["synthesis"] = packet
+            answer["generated_factual_prose"] = packet["status"] == "partial"
+            report["timings"]["synthesis_seconds"] = perf_counter() - synthesis_start
         report["timings"]["answer_seconds"] = perf_counter() - tick
         report["status"] = "complete"
         save("complete")

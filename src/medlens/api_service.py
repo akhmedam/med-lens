@@ -45,7 +45,7 @@ _STATUSES = {"queued", "running", "succeeded", "failed", "interrupted"}
 _STAGES = {"queued", "setup", "query-validation", "pubmed-download", "parsing",
     "windowing", "passage-embeddings", "index-validation", "retrieval",
     "retrieval-complete", "context", "context-complete", "reranking",
-    "reranking-complete", "answer", "complete", "runtime-cleanup", "unknown"}
+    "reranking-complete", "answer", "synthesis", "complete", "runtime-cleanup", "unknown"}
 
 
 def _now():
@@ -96,6 +96,7 @@ def _pipeline_error(report):
         "context": ("source_preparation_failed", "Source evidence could not be prepared."),
         "reranking": ("inference_failed", "The model stage failed."),
         "answer": ("inference_failed", "The answer model stage failed."),
+        "synthesis": ("inference_failed", "The summary did not complete. Check the source quotations."),
         "runtime-cleanup": ("runtime_cleanup_failed", "Model cleanup could not be confirmed."),
     }
     code, message = codes.get(stage, ("search_failed", "Search execution failed."))

@@ -35,7 +35,8 @@ class MVPPolicyTests(unittest.TestCase):
     def test_request_deadlines_share_one_three_minute_budget(self):
         policy = policy_snapshot()
         budget = RequestBudget(started=1000.0)
-        self.assertEqual(policy['id'], 'medlens-mvp-source-findings-v5')
+        self.assertEqual(policy['id'], 'medlens-mvp-source-findings-v6')
+        self.assertEqual(policy['answer']['max_model_calls'], 2)
         self.assertEqual(len(policy['answer']['study_fields']), 6)
         self.assertEqual(policy['retrieval']['evidence_selection']['context_article_limit'], 3)
         self.assertEqual(policy['retrieval']['evidence_selection']['source_limits'],

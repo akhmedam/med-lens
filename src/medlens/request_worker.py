@@ -25,7 +25,7 @@ from .storage import is_link
 WORKER_PROTOCOL = 1
 _REPORT_STAGES = frozenset({"setup", "query-validation", "pubmed-download", "parsing",
     "windowing", "passage-embeddings", "index-validation", "retrieval", "retrieval-complete",
-    "context", "context-complete", "reranking", "reranking-complete", "answer", "complete",
+    "context", "context-complete", "reranking", "reranking-complete", "answer", "synthesis", "complete",
     "runtime-cleanup"})
 _ANSWER_STATUSES = frozenset({"answered", "partial", "insufficient_evidence", "validation_failed",
     "not_requested", "not_completed"})
@@ -164,6 +164,41 @@ def _failure(request, stage, kind):
         "error": {"type": kind, "stage": stage, "message": "Request execution did not complete."}}
 
 
+_RECOVERY_FIELDS = ("request_id", "generate", "top_k", "live", "scope", "retrieval",
+                    "context", "selection", "study_evidence", "timings", "preparation_timings")
+
+
+def _save_quotations(path, request, nonce, run):
+    """Keep the pre-synthesis selection in a separate request-bound envelope."""
+    from .synthesis_contract import fallback
+    answer = run["answer"]
+    if (run["status"] != "running" or run["stage"] != "synthesis" or run["question"] != request.question
+            or answer["status"] != "partial" or answer.get("quote_identity_verified") is not True
+            or not answer["claims"] or "synthesis" in answer):
+        raise ValueError("Invalid quotation checkpoint")
+    saved = _failure(request, "synthesis", "RequestWorkerError")
+    saved.update({key: run[key] for key in _RECOVERY_FIELDS if key in run})
+    saved["answer"] = {key: answer[key] for key in ("status", "answer_style", "claims", "warnings",
+        "limitations", "quote_identity_verified", "semantic_support_verified", "answer_completeness_established",
+        "generated_factual_prose") if key in answer}
+    saved["answer"]["synthesis"] = fallback("generation_failed")
+    _atomic_json(path, _worker_envelope(request, nonce, saved))
+
+
+def _recover_quotations(path, request, nonce, failure):
+    """Recover evidence only, without turning a timeout or crash into success."""
+    try:
+        saved = _validated_worker_report(_read_json(path), request, nonce)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return failure
+    if (saved["stage"] != "synthesis" or saved["status"] != "failed"
+            or saved["answer"].get("quote_identity_verified") is not True
+            or not isinstance(saved["answer"].get("synthesis"), dict)
+            or saved["answer"]["synthesis"].get("status") != "unavailable"):
+        return failure
+    return {**failure, **{k: saved[k] for k in _RECOVERY_FIELDS if k in saved}, "answer": saved["answer"]}
+
+
 class IsolatedRunner:
     """Supervise one fresh Python process per job; do not import model modules."""
 
@@ -191,7 +226,8 @@ class IsolatedRunner:
         payload = directory / "worker-request.json"
         result_path = directory / "worker-result.json"
         progress_path = directory / "worker-progress.json"
-        for path in (payload, result_path, progress_path):
+        quotations = directory / "worker-quotations.json"
+        for path in (payload, result_path, progress_path, quotations):
             if path.exists() or is_link(path):
                 raise FileExistsError("Choose fresh request-worker artifacts")
         nonce = secrets.token_hex(24)
@@ -283,6 +319,8 @@ class IsolatedRunner:
             report["status"] = "interrupted"
         elif report is None:
             report = _failure(request, stage, "RequestWorkerError")
+        if (timed_out or (report.get("error") or {}).get("type") == "RequestWorkerError") and cleanup["confirmed"]:
+            report = _recover_quotations(quotations, request, nonce, report)
         report["native_worker_cleanup"] = cleanup
         report["request_timing"] = {"timeout_seconds": budget.seconds,
             "work_allowance_seconds": budget.seconds - budget.cleanup_reserve - budget.delivery_reserve,

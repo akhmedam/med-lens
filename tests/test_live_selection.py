@@ -40,6 +40,20 @@ def paper(pmid, title, *, links=()):
         .replace("</PubmedArticle>", "<PubmedData><PublicationStatus>epublish</PublicationStatus></PubmedData></PubmedArticle>"))
 
 
+class TwoStageRuntime(AutomaticSelector):
+    """Keep the original one-call fixture unchanged for historical runs."""
+
+    def generate(self, prompt, *, max_new_tokens):
+        if prompt["prompt_version"] != "local-synthesis-v1":
+            return super().generate(prompt, max_new_tokens=max_new_tokens)
+        self.calls.append((prompt, max_new_tokens))
+        refs = list(json.loads(prompt["messages"][1]["content"])["results_by_quote_id"])
+        summary = {"text": "The fictional score fell.", "quote_ids": refs}
+        finding = {**summary, "topic": "Fictional score", "kind": "intervention", "signal": "lower"}
+        return {"text": json.dumps({"summary": summary, "findings": [finding], "limitations": []}),
+                "hit_output_limit": False}
+
+
 class SelectionIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.live = test_live.LiveTests()
@@ -47,8 +61,8 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.addCleanup(self.live.doCleanups)
         self.live.factory = TiedEncoder
 
-    def test_selected_order_reaches_one_bounded_call_and_preserves_every_original_rank(self):
-        selector = AutomaticSelector()
+    def test_selected_order_reaches_both_bounded_calls_and_preserves_every_original_rank(self):
+        selector = TwoStageRuntime()
         self.live.runtime_factory = lambda: selector
         articles = xml(record("1", abstract=None), paper("2", "Exercise"), paper("3", "Exercise"),
                        paper("4", "Sleep", links=[("ErratumIn", "8")]), paper("5", "Diet"))
@@ -66,7 +80,10 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual(result["search"]["sources"][0]["exclusion_reasons"], ["missing_abstract"])
         self.assertEqual(result["search"]["sources"][3]["occurrences"][0]["rank"], 4)
         self.assertEqual(result["answer"]["warnings"][0]["pmid"], "4")
-        self.assertEqual(len(selector.calls), 1)
+        self.assertEqual(len(selector.calls), 2)
+        self.assertEqual(result["answer"]["synthesis"]["status"], "partial")
+        self.assertEqual(r["runtime_load_count"], 1)
+        selector.close.assert_called_once_with()
         schema, _ = prepare_schema(selector.calls[0][0]["decoding_schema"], "literal", validate_regex=False)
         self.assertEqual(len(_server_schema(schema)["properties"]["articles"]["prefixItems"]), 3)
         self.assertEqual(result["answer"]["status"], "partial", r["answer"].get("reason"))
@@ -82,7 +99,7 @@ class SelectionIntegrationTests(unittest.TestCase):
         return self.live.run_request(name, events, question="Does exercise improve sleep?", answer_style="source-findings")
 
     def test_schema_limit_drops_one_tail_at_a_time_before_loading_weights(self):
-        selector = AutomaticSelector()
+        selector = TwoStageRuntime()
         loads = []
         def factory():
             loads.append(True)
@@ -91,7 +108,8 @@ class SelectionIntegrationTests(unittest.TestCase):
         with patch("medlens.inference.structured.MAX_SCHEMA_BYTES", 2500):
             report = self.budget_run("schema")
         result = public_report(report)
-        self.assertEqual((len(loads), len(selector.calls)), (1, 1))
+        self.assertEqual((len(loads), len(selector.calls)), (1, 2))
+        self.assertEqual(result["answer"]["synthesis"]["summary"]["quote_ids"], ["E1.Q1"])
         self.assertEqual(result["answer"]["status"], "partial")
         self.assertEqual(result["selection"]["selected_pmids"], ["1", "2", "3"])
         self.assertEqual(result["selection"]["context_pmids"], ["1"])
@@ -117,8 +135,8 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual(report["selection"]["context_pmids"], [])
         self.assertEqual(public_report(report)["study_evidence"]["studies"], [])
 
-    def test_prompt_limit_preserves_dense_results_and_attempts_generation_once(self):
-        selector = AutomaticSelector()
+    def test_prompt_limit_preserves_dense_results_and_attempts_each_stage_once(self):
+        selector = TwoStageRuntime()
         self.live.runtime_factory = lambda: selector
         original = Tokenizer.apply_chat_template
         def longer_prompt(tokenizer, messages, **kwargs):
@@ -130,7 +148,8 @@ class SelectionIntegrationTests(unittest.TestCase):
         self.assertEqual([h["pmid"] for h in report["retrieval"]["results"]], ["1", "2", "3"])
         self.assertEqual(report["selection"]["context_pmids"], ["1", "2"])
         self.assertEqual(report["selection"]["candidates"][2]["omission_reason"], "input_limit")
-        self.assertEqual(len(selector.calls), 1)
+        self.assertEqual(len(selector.calls), 2)
+        self.assertEqual(report["answer"]["synthesis"]["summary"]["quote_ids"], ["E1.Q1", "E3.Q1"])
 
     def test_invalid_output_is_never_retried_with_a_smaller_context(self):
         report = self.budget_run("invalid")

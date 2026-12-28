@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def main():
     from medlens.api_backend import make_inline_runner
     from medlens.api_contract import SearchRequest
-    from medlens.request_worker import (_atomic_json, _request_digest, _worker_envelope,
+    from medlens.request_worker import (_atomic_json, _read_json, _request_digest, _save_quotations, _worker_envelope,
                                        WORKER_PROTOCOL)
     path = Path(sys.argv[1])
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -37,6 +37,9 @@ def main():
             or not isinstance(value.get("nonce"), str) or len(value["nonce"]) != 48):
         raise ValueError("Invalid request-worker submission identity")
     def progress(stage, status):
+        if stage == "synthesis" and status == "running":
+            _save_quotations(path.with_name("worker-quotations.json"), request, value["nonce"],
+                             _read_json(Path(value["output"]) / "run.json"))
         _atomic_json(path.with_name("worker-progress.json"), {"stage": stage, "status": status})
     backend, gpu, llama_dir = sys.argv[2:]
     run = make_inline_runner(value["root"], value["cache_root"], backend=backend,
