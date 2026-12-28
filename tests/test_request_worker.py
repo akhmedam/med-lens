@@ -40,6 +40,15 @@ if mode.get('hang') or mode.get('leave_child'):
     if os.name == 'posix':
         signal.signal(signal.SIGTERM, stop)
 (path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'answer','status':'running'}))
+if mode.get('synthesis'):
+    saved = {'schema_version':1,'question':value['request']['question'],'status':'failed','stage':'synthesis',
+        'answer_style':value['request']['answer_style'], 'selection':{'context_pmids':['1']},
+        'answer':{'status':'partial','claims':[{'text':'Original result.'}],'quote_identity_verified':True,
+                  'synthesis':{'status':'unavailable','reason':'generation_failed','findings':[]}}}
+    envelope = {'protocol':value['protocol'],'nonce':mode.get('nonce',value['nonce']),
+                'request_sha256':value['request_sha256'],'report':saved}
+    (path.parent / 'worker-quotations.json').write_text(json.dumps(envelope))
+    (path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'synthesis','status':'running'}))
 if mode.get('hang'):
     time.sleep(30)
 if mode.get('ignore_term'):
@@ -120,6 +129,21 @@ class RequestWorkerTests(unittest.TestCase):
 
     def budget(self):
         return RequestBudget(time.monotonic(), seconds=1.3, cleanup_reserve=.65, delivery_reserve=.15)
+
+    def test_synthesis_timeout_recovers_quotes_without_reporting_success(self):
+        self.mode({'synthesis': True, 'wait': True})
+        report = self.runner().run_with_budget(self.request, self.root/'slow/run', None, self.budget())
+        self.assertTrue(report['deadline_exceeded'])
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['answer']['claims'], [{'text':'Original result.'}])
+        self.assertEqual(report['answer']['synthesis']['status'], 'unavailable')
+        self.assertTrue(report['native_worker_cleanup']['confirmed'])
+
+    def test_worker_crash_never_recovers_foreign_quotes(self):
+        self.mode({'synthesis': True, 'nonce':'stale', 'exit': True})
+        report = self.runner().run_with_budget(self.request, self.root/'stale/run', None, self.budget())
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['answer']['claims'], [])
 
     def test_normal_worker_is_fresh_reaped_and_cleanup_evidence_is_durable(self):
         runner, pids = self.runner(), []

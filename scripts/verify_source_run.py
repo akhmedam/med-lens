@@ -8,6 +8,7 @@ from medlens.generation.context import section_sentence_spans
 from medlens.inference.profiles import strict_json
 from medlens.ingestion.snapshots import load_snapshot, SnapshotError
 from medlens.parsing.pubmed import parse_pubmed_xml
+from medlens.synthesis_contract import validate_content
 
 
 def verify_citation(citation, records):
@@ -70,6 +71,23 @@ def verify_studies(result, records):
     return count
 
 
+def verify_synthesis(answer):
+    """Audit synthesis references only after the source quotations pass XML checks."""
+    packet = answer.get("synthesis")
+    if packet is None:
+        return 0
+    if packet["status"] in ("unavailable", "insufficient_evidence"):
+        if packet.get("summary") or packet.get("findings"):
+            raise ValueError("Unexpected synthesis text on fallback")
+        return 0
+    ids = {c["quote_id"] for claim in answer["claims"] for c in claim["citations"]
+           if c["quote_id"] != claim.get("scope_quote_id")}
+    if (packet["status"] != "partial" or answer["status"] != "partial"
+            or validate_content(packet["summary"], packet["findings"], ids, packet["requested_count"]) != ids):
+        raise ValueError("Summary references differ from the selected findings")
+    return len(packet["findings"])
+
+
 def verify(directory, response=None):
     job = strict_json((directory / "job.json").read_bytes())
     if (job["status"] != "succeeded" or job["timing"]["cleanup_confirmed"] is not True
@@ -108,6 +126,7 @@ def verify(directory, response=None):
     elif count or result["answer"]["status"] != "not_requested":
         raise ValueError("Unexpected search-only answer")
     return {"articles": len(records), "verified_quotations": count, "verified_passages": verify_studies(result, records),
+            "synthesis_findings_with_verified_references": verify_synthesis(result["answer"]),
             "answer_status": result["answer"]["status"], "semantic_quality_checked": False}
 
 
