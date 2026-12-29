@@ -4,6 +4,7 @@ import math
 
 from .source_integrity import STATUS_LABELS
 from .synthesis_contract import FALLBACKS, KINDS, LIMITS, SIGNALS, grouped_findings
+from .verification import verification_notes
 
 
 _JOB_STATUSES = {
@@ -81,7 +82,9 @@ def _synthesis_lines(packet):
     def statement(row):
         return safe_text(row["text"]) + " [" + ", ".join(map(safe_text, row["quote_ids"])) + "]"
 
-    lines = ["", "Research summary · partial", statement(packet["summary"])]
+    lines = ["", "Research summary · partial"]
+    if packet["summary"]:
+        lines.append(statement(packet["summary"]))
     for group in grouped_findings(packet["findings"]):
         lines.append("\n" + safe_text(group[0]["topic"]))
         for row in group:
@@ -103,6 +106,7 @@ def _answer_lines(answer):
         if _mapping(answer.get("synthesis")).get("status") == "partial":
             label = "частичный ответ по отобранным цитатам"
     lines = ["Ответ: " + label]
+    lines.extend(safe_text(note) for note in verification_notes(answer))
     for warning in _rows(answer.get("warnings")):
         if warning.get("code") == "incomplete_pubmed_search":
             lines.append("Внимание! Неполный поиск PubMed. Учтены только статьи из успешного запроса.")

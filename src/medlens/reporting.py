@@ -7,6 +7,7 @@ import re
 from medlens.evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from medlens.source_integrity import STATUS_LABELS
 from medlens.synthesis_contract import FALLBACKS, KINDS, LIMITS, SIGNALS, grouped_findings
+from medlens.verification import verification_notes
 
 
 def pubmed_link(pmid, label):
@@ -120,7 +121,9 @@ def _summary_html(packet):
         links = [f'<a href="#quote-{escape(q)}">{escape(q)}</a>' for q in row["quote_ids"]]
         return escape(row["text"]) + " [" + ", ".join(links) + "]"
 
-    parts = ["<h3>Research summary · partial</h3>", "<p>" + statement(packet["summary"]) + "</p>"]
+    parts = ["<h3>Research summary · partial</h3>"]
+    if packet["summary"]:
+        parts.append("<p>" + statement(packet["summary"]) + "</p>")
     for group in grouped_findings(packet["findings"]):
         parts.append("<h3>" + escape(group[0]["topic"]) + "</h3><ul>")
         for row in group:
@@ -152,6 +155,7 @@ def public_summary_page(result, transcript):
              '<aside>AI-generated research summary. Scientific support and completeness require review.</aside>']
     for warning in answer.get("warnings", []):
         parts.append('<aside>' + escape(warning["message"]) + '</aside>')
+    parts.extend('<aside>' + escape(note) + '</aside>' for note in verification_notes(answer))
     parts.extend(_summary_html(answer["synthesis"]))
     parts.append('<h2>Source quotations</h2>')
     for claim in answer["claims"]:
@@ -231,6 +235,7 @@ def render_report(report):
     parts.extend(_selection_summary(selection))
     parts.append('<h2>Answer</h2>')
     answer = report.get('answer', {})
+    parts.extend('<aside>' + escape(note) + '</aside>' for note in verification_notes(answer))
     for warning in answer.get('warnings', []):
         if warning['code'] != 'incomplete_pubmed_search' or not live:
             parts.append('<aside>' + escape(warning['message']) + '</aside>')
@@ -280,7 +285,7 @@ def render_report(report):
             parts.append('<p>Limitations: ' + escape(', '.join(answer['limitations']).replace('_', ' ')) + '.</p>')
     sources = report.get('context', {}).get('sources', [])
     packet = report.get('study_evidence', {})
-    if packet.get('studies'):
+    if packet.get('studies') and not answer.get('verification', {}).get('excluded'):
         parts.extend(_study_details(packet, sources))
     parts.append('<h2>Articles</h2>')
     hits = report.get('retrieval', {}).get('results', [])

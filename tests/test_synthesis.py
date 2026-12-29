@@ -107,11 +107,16 @@ class SynthesisTests(unittest.TestCase):
         for change in ({"kind": "intervention"}, {"signal": "higher"}, {"text": "The activity caused a change."}):
             draft = deepcopy(self.draft)
             draft["findings"][1].update(change)
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                self.parse(draft)
+            with self.subTest(change=change):
+                result = self.parse(draft)
+                self.assertEqual(result["findings"], draft["findings"][:1])
+                self.assertIsNone(result["summary"])
+                self.assertEqual(result["withheld"][0]["quote_ids"], ["E3.Q1"])
         self.draft["summary"] = {"text": "The activity caused a change.", "quote_ids": ["E3.Q1"]}
-        with self.assertRaises(ValueError):
-            self.parse(self.draft)
+        result = self.parse(self.draft)
+        self.assertIsNone(result["summary"])
+        self.assertEqual(result["findings"], self.draft["findings"])
+        self.assertIn("causality", result["withheld"][0]["reasons"])
 
     def test_topic_limit_does_not_remove_disagreeing_studies(self):
         self.plan = require_plan("Top 1 habit for sleep")

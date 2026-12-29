@@ -1,11 +1,11 @@
 """Second, bounded local call over admitted result sentences and their study setup."""
 
-import re
-
 from ..source_integrity import study_metadata
-from ..synthesis_contract import (KINDS, MAX_FINDINGS, MODEL_LIMITS, SIGNALS, VERSION,
+from ..synthesis_contract import (KINDS, MAX_FINDINGS, MODEL_LIMITS, SIGNALS, VERSION, CitationError,
                                   fallback, grouped_findings, validate_content)
+from ..verification import selected_results
 from .answers import AnswerError, chat_prompt, strict_json
+from .claim_scope import prose_gaps
 from .context import canonical, digest
 
 OUTPUT_CAP = 768
@@ -55,31 +55,9 @@ def admitted_results(answer, evidence, articles):
     if (answer["quote_identity_verified"] is not True or answer["context_id"] != evidence["context_id"]
             or answer["quote_catalog_sha256"] != evidence["catalog_sha256"]):
         raise ValueError("Selection and study catalog differ")
-    admitted = {}
-    studies = {s["pmid"]: s for s in evidence["studies"]}
-    for claim in answer["claims"]:
-        pmid = claim["source_article_id"]
-        study = studies[pmid]
-        rows = {p["quote_id"]: p for p in study["passages"]}
-        scope = claim["scope_quote_id"]
-        expected = ([scope] if scope else []) + claim["finding_quote_ids"]
-        if [c["quote_id"] for c in claim["citations"]] != expected:
-            raise ValueError("Incomplete selected quotations")
-        for citation in claim["citations"]:
-            key = citation["quote_id"]
-            row = rows[key]
-            if (citation["pmid"] != pmid or citation["text_version_id"] != study["text_version_id"]
-                    or citation["matches"] != [{k: row[k] for k in ("char_start", "char_end")}]
-                    or any(citation[k] != row[k] for k in ("citation_id", "quote", "section_index", "source_path"))):
-                raise ValueError("Selected quote differs from catalog")
-            if key == scope:
-                continue
-            if key in admitted or row["role"] == "study_context":
-                raise ValueError("Duplicate or setup-only finding")
-            admitted[key] = {"pmid": pmid, "quote": row["quote"], "null_language": row["null_language"],
-                             "setup": rows[scope]["quote"] if scope else None,
-                             "design": study_metadata(articles[pmid])["study_designs"],
-                             "cautions": [c["code"] for c in claim["scope_cautions"]]}
+    admitted = selected_results(answer["claims"], evidence)
+    for result in admitted.values():
+        result["design"] = study_metadata(articles[result["pmid"]])["study_designs"]
     if not 1 <= len(admitted) <= MAX_FINDINGS:
         raise ValueError("Invalid selected source count")
     return admitted
@@ -96,14 +74,29 @@ def synthesis_prompt(plan, results, tokenizer):
     return prompt
 
 
-_CAUSAL = re.compile(r"\b(?:caused?|causes|prevented|cured|led to|resulted in|proves?|"
-                     r"will (?:improve|reduce|increase|prevent))\b", re.I)
-_OBSERVATIONAL = re.compile(r"\b(?:cross[- ]sectional|observational (?:study|analysis)|cohort study)\b", re.I)
+def _screen(summary, findings, results):
+    kept, withheld = [], []
+    for row in findings:
+        sources = [results[q] for q in row["quote_ids"]]
+        gaps = prose_gaps(row, sources)
+        if gaps:
+            withheld.append({"stage": "finding", "quote_ids": row["quote_ids"], "reasons": gaps})
+        else:
+            kept.append(row)
+    if withheld:
+        return None, kept, withheld
 
-
-def _observational(source):
-    return (any(d.casefold() == "observational study" for d in source["design"])
-            or _OBSERVATIONAL.search(source.get("setup") or ""))
+    refs = summary["quote_ids"]
+    gaps = prose_gaps(summary, [results[q] for q in refs], summary=True)
+    for group in grouped_findings(kept):
+        ids = {q for row in group for q in row["quote_ids"]}
+        signals = {row["signal"] for row in group} & {"lower", "higher", "null"}
+        if len(signals) > 1 and not ids <= set(refs):
+            gaps.append("conflict")
+    if gaps:
+        withheld.append({"stage": "summary", "quote_ids": refs, "reasons": list(dict.fromkeys(gaps))})
+        summary = None
+    return summary, kept, withheld
 
 
 def parse_synthesis(text, plan, results, selection, answer):
@@ -120,24 +113,15 @@ def parse_synthesis(text, plan, results, selection, answer):
     requested = plan["requested_count"]
     cited = validate_content(summary, findings, results, requested)
     if cited != set(results):
-        raise ValueError("Missing selected result")
+        raise CitationError("Missing selected result")
+    summary, findings, withheld = _screen(summary, findings, results)
+    if not findings:
+        return {**fallback("unsupported_claims"), "withheld": withheld}
     limits = ["limited_excerpts", *answer["limitations"], *limits]
-    for row in findings:
-        sources = [results[q] for q in row["quote_ids"]]
-        if any(s["null_language"] for s in sources):
-            if row["signal"] not in ("null", "mixed"):
-                raise ValueError("Null result lost")
-            limits.append("null_language")
-        if any(_observational(s) for s in sources) and (row["kind"] == "intervention" or _CAUSAL.search(row["text"])):
-            raise ValueError("Causal interpretation of observational source")
-        if row["kind"] == "association":
-            limits.append("association")
-            if _CAUSAL.search(row["text"]):
-                raise ValueError("Causal interpretation of association")
-    association_ids = {q for row in findings if row["kind"] == "association" for q in row["quote_ids"]}
-    if (all(q in association_ids or _observational(results[q]) for q in summary["quote_ids"])
-            and _CAUSAL.search(summary["text"])):
-        raise ValueError("Causal summary of associations")
+    if any(s["null_language"] for s in results.values()):
+        limits.append("null_language")
+    if any(row["kind"] == "association" for row in findings):
+        limits.append("association")
     groups = grouped_findings(findings)
     for group in groups:
         signals = {row["signal"] for row in group}
@@ -155,6 +139,7 @@ def parse_synthesis(text, plan, results, selection, answer):
     if any(w["code"] == "incomplete_pubmed_search" for w in answer.get("warnings", [])):
         limits.append("incomplete_search")
     return {"status": "partial", "intent": plan["intent"], "requested_count": requested,
+            "withheld": withheld,
             "topic_count": len(groups), "summary": summary, "findings": [r for g in groups for r in g],
             "limitations": list(dict.fromkeys(limits)), "independent_validation": False}
 
@@ -183,5 +168,7 @@ def synthesize(plan, answer, evidence, selection, articles, runtime):
         return fallback("output_limit")
     try:
         return parse_synthesis(call["text"], plan, results, selection, answer)
+    except CitationError:
+        return fallback("invalid_references")
     except (ValueError, KeyError, TypeError):
         return fallback("invalid_output")

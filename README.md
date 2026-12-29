@@ -85,9 +85,11 @@ See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.m
    which articles supplied excerpts. Inspect [study passages](docs/study-evidence.md)
    with sentence-level source locations, automatic labels and missing details.
 6. Qwen3.5-4B on MLX or llama.cpp selects quotations from up to three articles.
-   The same loaded model groups the accepted results in a second local call.
-   If the summary fails, readers can still inspect the quotations. Scientific
-   relevance, interpretation and completeness require review.
+   [Citation and scope checks](docs/claim-verification.md) can withhold
+   results that miss a requested condition. The same loaded model groups
+   the remaining results in a second local call. Readers can inspect each
+   quotation and see why a generated finding or summary was withheld.
+   Scientific relevance, interpretation and completeness require review.
 
 Unchanged passages reuse cached embeddings. Models, caches, source snapshots and
 request outputs stay in local directories excluded from Git.

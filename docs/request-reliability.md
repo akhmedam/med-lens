@@ -1,6 +1,6 @@
 # Request isolation and source-selection limits
 
-The current MLX application policy is `medlens-mvp-source-findings-v6`, with selector
+The current MLX application policy is `medlens-mvp-source-findings-v7`, with selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. The CLI and local API share these
 rules. This page describes implementation and consumed development observations;
 it does not replace a frozen confirmation record or establish clinical quality.
@@ -80,7 +80,8 @@ from the selector menu while retaining its audit record. The program does not
 promote an indirect or uncertain decision into an answer.
 
 The [synthesis stage](local-synthesis.md) runs only after a nonempty
-selection. It uses the same loaded model, original deadline and a separate
+selection that passed [citation and scope checks](claim-verification.md).
+It uses the same loaded model, original deadline and a separate
 bounded prompt. Budget failures at this point leave the selection intact.
 
 Generic checks distinguish actual findings from aims or procedures, a treatment

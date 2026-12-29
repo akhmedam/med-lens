@@ -64,8 +64,10 @@ class SelectionIntegrationTests(unittest.TestCase):
     def test_selected_order_reaches_both_bounded_calls_and_preserves_every_original_rank(self):
         selector = TwoStageRuntime()
         self.live.runtime_factory = lambda: selector
-        articles = xml(record("1", abstract=None), paper("2", "Exercise"), paper("3", "Exercise"),
-                       paper("4", "Sleep", links=[("ErratumIn", "8")]), paper("5", "Diet"))
+        def study(pmid, topic, **kwargs):
+            return paper(pmid, topic, **kwargs).replace("agent R", topic.lower())
+        articles = xml(record("1", abstract=None), study("2", "Exercise"), study("3", "Exercise"),
+                       study("4", "Sleep", links=[("ErratumIn", "8")]), study("5", "Diet"))
         r = self.live.run_request("ordered", [search_json(["1", "2", "3", "4", "5"], 5), articles],
             answer_style="source-findings", question="Do exercise, sleep, and diet reduce the fictional score?")
         self.assertEqual(r["status"], "complete", r.get("error"))
@@ -96,7 +98,8 @@ class SelectionIntegrationTests(unittest.TestCase):
 
     def budget_run(self, name):
         events = [search_json(["1", "2", "3"], 3), xml(*(paper(str(i), "Exercise") for i in range(1, 4)))]
-        return self.live.run_request(name, events, question="Does exercise improve sleep?", answer_style="source-findings")
+        return self.live.run_request(name, events, question="Does agent R improve the fictional score?",
+                                     answer_style="source-findings")
 
     def test_schema_limit_drops_one_tail_at_a_time_before_loading_weights(self):
         selector = TwoStageRuntime()

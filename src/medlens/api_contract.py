@@ -14,6 +14,8 @@ from .pubmed_query import plan_query
 from .evidence_ranking import OMISSION_REASONS, SELECTION_REASONS
 from .source_integrity import DESIGN_LABEL, STATUS_LABELS, answer_warnings
 from .synthesis_contract import public_synthesis
+from .verification import REASONS, selected_results
+from .mvp import VERIFICATION_POLICY as POLICY
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K, SELECTION_POLICY, STUDY_FIELDS,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
@@ -81,6 +83,7 @@ _SAFE_ANSWER_REASONS = frozenset({
     'empty-context', 'context-budget-exhausted', 'model-abstained', 'support-review-complete',
     'no-claims-passed-support-review', 'no-bounded-source-quotes',
     'explicit-source-scope-blocks-all-articles',
+    'requested-scope-unconfirmed',
     'scoped-source-findings-selected-not-scientifically-verified',
     'no-direct-scoped-source-findings', 'empty-pubmed-result', 'no-eligible-sources', 'generation-disabled',
 })
@@ -212,12 +215,40 @@ def _claim(source):
     return public
 
 
-def _answer(source):
+def _checked_selection(source, evidence):
+    check = source["verification"]
+    status = check["citation_status"]
+    if check["policy"] != POLICY or status not in ("exact", "not_checked", "invalid"):
+        raise ValueError("Unknown verification policy")
+    selected = selected_results(source["claims"], evidence)
+    if selected and (status != "exact" or source.get("quote_identity_verified") is not True):
+        raise ValueError("Unverified selection")
+    catalog = {p["quote_id"]: s["pmid"] for s in evidence["studies"] for p in s["passages"]}
+    excluded = []
+    for row in check["excluded"]:
+        key, reasons = row["quote_id"], row["reasons"]
+        if (key in selected or catalog[key] != row["pmid"] or not isinstance(reasons, list)
+                or not reasons or any(code not in REASONS for code in reasons)):
+            raise ValueError("Invalid exclusion")
+        excluded.append({"quote_id": key, "pmid": catalog[key], "reasons": list(reasons)})
+    return {"policy": POLICY, "citation_status": status, "independent_validation": False, "excluded": excluded}
+
+
+def _answer(source, evidence=None):
     public = {'status': source.get('status') if isinstance(source.get('status'), str) else None,
               'claims': [_claim(row) for row in _dicts(source.get('claims'))]}
     _texts(source, public, ('answer_style', 'support_check', 'verification_status'), metadata=True)
     _booleans(source, public, ('quote_identity_verified', 'semantic_support_verified',
                               'generated_factual_prose', 'answer_completeness_established'))
+    if 'verification' in source:
+        try:
+            public['verification'] = _checked_selection(source, evidence)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return {'status': 'validation_failed', 'claims': [], 'quote_identity_verified': False,
+                    'verification': {'policy': POLICY, 'citation_status': 'invalid',
+                                     'excluded': [], 'independent_validation': False}}
+        public['semantic_support_verified'] = public['answer_completeness_established'] = False
+        public['generated_factual_prose'] = False
     if isinstance(source.get('limitations'), list):
         public['limitations'] = _string_list(source['limitations'])
     warnings = _dicts(source.get('warnings'))
@@ -475,7 +506,7 @@ def public_report(report):
     answer, context = _mapping(report.get('answer')), _mapping(report.get('context'))
     result = {'schema_version': 1,
               'status': report.get('status') if isinstance(report.get('status'), str) else None,
-              'answer': _answer(answer),
+              'answer': _answer(answer, report.get('study_evidence')),
               'articles': _articles(_mapping(report.get('retrieval'))),
               'evidence': [_evidence(row) for row in _dicts(context.get('sources'))],
               'search': _search(_mapping(report.get('live'))),

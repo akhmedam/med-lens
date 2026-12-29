@@ -33,13 +33,14 @@ same flags work with `--plan-only` for offline inspection.
 
 Source text and quotations remain in their original language. Each accepted job searches PubMed
 anew and can reuse unchanged passage vectors. The application records
-`medlens-mvp-source-findings-v6` for MLX and `medlens-llama-source-findings-v4`
+`medlens-mvp-source-findings-v7` for MLX and `medlens-llama-source-findings-v5`
 for llama.cpp. Exact quotations are selected by
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`. A second
 call to the same runtime prepares a [partial English summary](local-synthesis.md).
-In HTML exports, follow a citation ID to its quotation. The complete CLI
-output remains available below the summary. If synthesis fails, read the
-fallback message and the original source cards.
+In HTML exports, follow a citation ID to its quotation. If a finding fails
+the [scope checks](claim-verification.md), read the reason and any remaining
+observations. Use `/evidence` to see passages excluded from the answer.
+When scope exclusions apply, HTML exports omit the full evidence transcript.
 
 ```text
 Вопрос> How does NLRP3 inflammasome activation contribute to pancreatic beta-cell dysfunction in type 2 diabetes?
