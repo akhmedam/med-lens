@@ -33,7 +33,8 @@ when displaying or auditing an answer. Nonempty summaries remain partial.
 | --- | --- |
 | `status` | `partial`, `insufficient_evidence` or `unavailable` |
 | `intent` | `focused`, `overview` or `ranked_list` |
-| `summary` | A short English `text` and its `quote_ids` |
+| `summary` | A short English `text` and its `quote_ids`, or JSON `null` if withheld |
+| `withheld` | Excluded finding or summary references with fixed reason codes |
 | `findings` | Up to six individually cited observations with `topic`, `text`, `kind`, `signal` and `quote_ids` |
 | `kind` | `association`, `intervention` or `other` |
 | `signal` | `higher`, `lower`, `null`, `mixed`, `uncertain` or `reported`. Direction concerns the measured outcome. |
@@ -44,8 +45,9 @@ when displaying or auditing an answer. Nonempty summaries remain partial.
 Resolve each ID against `answer.claims[].citations[].quote_id`. The citation
 supplies the PMID, version, section and exact character positions. Study setup
 helps interpret a finding but cannot serve as its sole citation. The summary
-must cite results used by the findings. Every admitted result must appear in
-the findings, including null results. A single article can have multiple
+must cite results used by the findings. The model must cite every admitted
+result, including null results. After validation, a result can appear only
+in the exclusion log and source quotations. A single article can have multiple
 observations. The program groups matching topic labels, ignoring case and
 extra spaces, and keeps each observation's own evidence. The model chooses
 the labels, so equivalent wording may still split a theme.
@@ -59,7 +61,7 @@ different results without claiming that the studies are directly comparable.
 ## Failure behavior and limits
 
 A valid empty synthesis returns `insufficient_evidence`. Malformed output,
-missing or fabricated citations, a lost null flag, a budget error or a model
+missing or fabricated citations, a budget error or a model
 failure can produce `unavailable`. The CLI and HTML explain the fallback and
 keep the source cards. A rejected draft stays out of the public result.
 A worker crash or hard timeout remains a failed job. After confirmed cleanup,
@@ -67,8 +69,10 @@ the supervisor can recover the quotations from the request-bound checkpoint.
 Cancellation still interrupts the request. The deadline and cleanup rules
 are unchanged.
 
-The parser checks the [output contract](../src/medlens/synthesis_contract.py)
-and some explicit association and null-result cues. These checks cannot
+After the [output contract](../src/medlens/synthesis_contract.py) passes,
+[claim checks](claim-verification.md) can withhold an individual observation
+and the overall summary. The remaining observations retain their own links.
+These checks cannot
 establish that a paraphrase preserves scientific meaning. A valid citation
 can still accompany a wrong population, endpoint or interpretation. Neither
 the generated answer nor the model's labels have independent validation.

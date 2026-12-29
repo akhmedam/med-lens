@@ -13,11 +13,11 @@ and measurements; they do not select the current application policy.
 | Candidates and display | Default 100 candidates and top-10 articles; request limits 1–300 and 1–10 |
 | Ranking | Pinned BGE-base-en-v1.5 on MPS; maximum-window cosine similarity per article |
 | Answer format | Partial English synthesis plus exact study-context and finding quotations |
-| Application / selector policy | `medlens-mvp-source-findings-v6` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
+| Application / selector policy | `medlens-mvp-source-findings-v7` / `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison` |
 | Request budget | 180 s total (175 s work + 3 s cleanup + 2 s delivery), starting before validation/admission |
 | Generator | Pinned Qwen3.5-4B four-bit artifact in the isolated MLX runtime |
 | Reranking and fallback | No additional reranker; no automatic model/backend or stale-source fallback |
-| Verification | Exact quotation/source binding; no independent semantic or clinical verification |
+| Verification | [Exact quotation binding and limited scope checks](claim-verification.md) with no independent scientific review |
 
 ## Run
 

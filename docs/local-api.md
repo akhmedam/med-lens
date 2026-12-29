@@ -4,9 +4,9 @@ The loopback API uses the same local pipeline as the CLI. BGE ranks fresh PubMed
 titles and abstracts. Qwen3.5-4B selects quotations and summarizes admitted results.
 Submission returns an ID immediately and
 clients poll progress and the structured result. One job may run at a time.
-The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v6`.
+The [Apple Silicon MVP](mvp.md) uses `medlens-mvp-source-findings-v7`.
 The [Windows preview](windows-local-runtime.md) uses
-`medlens-llama-source-findings-v4`. Both use selector
+`medlens-llama-source-findings-v5`. Both use selector
 `source-findings-task-scoped-v5-h4a-task-aware-specific-comparison`.
 
 ## Start
@@ -138,6 +138,11 @@ Read [`result.answer.synthesis`](local-synthesis.md) separately. For a
 The `unavailable` and `insufficient_evidence` synthesis states preserve
 the earlier quotations. The object is absent for search-only requests,
 empty selections and older reports.
+
+Read [`answer.verification`](claim-verification.md) for citation status and
+excluded result IDs. In a partial synthesis, `summary` can be JSON `null`.
+Render the retained `findings` and the reasons in `synthesis.withheld`.
+Never promote an excluded study passage from the evidence view into an answer.
 
 An admitted job exceeding the deadline fails with `search_timeout`.
 Its answer is `not_completed` unless the worker already saved a verified
