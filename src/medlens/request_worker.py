@@ -180,7 +180,7 @@ def _save_quotations(path, request, nonce, run):
     saved.update({key: run[key] for key in _RECOVERY_FIELDS if key in run})
     saved["answer"] = {key: answer[key] for key in ("status", "answer_style", "claims", "warnings",
         "limitations", "quote_identity_verified", "semantic_support_verified", "answer_completeness_established",
-        "generated_factual_prose") if key in answer}
+        "generated_factual_prose", "verification") if key in answer}
     saved["answer"]["synthesis"] = fallback("generation_failed")
     _atomic_json(path, _worker_envelope(request, nonce, saved))
 

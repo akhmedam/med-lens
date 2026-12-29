@@ -52,13 +52,15 @@ def export_job(job, destination):
     if path.suffix.lower() == '.json':
         body = json.dumps(job, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
     elif path.suffix.lower() == '.html':
-        text = render_result(job) + '\n\n' + render_evidence(job)
+        result = job.get('result') or {}
+        text = render_result(job)
+        if not (result.get('answer') or {}).get('verification', {}).get('excluded'):
+            text += '\n\n' + render_evidence(job)
         body = ('<!doctype html><html lang="ru"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width, initial-scale=1">'
                 '<title>MedLens</title><style>body{max-width:70rem;margin:2rem auto;'
                 'padding:0 1rem;font:16px/1.5 system-ui}pre{white-space:pre-wrap;'
                 'overflow-wrap:anywhere}</style><body><pre>' + escape(text) + '</pre></body></html>\n')
-        result = job.get('result') or {}
         packet = (result.get('answer') or {}).get('synthesis')
         if isinstance(packet, dict) and packet.get('status') == 'partial':
             from .reporting import public_summary_page

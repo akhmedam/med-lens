@@ -8,7 +8,8 @@ from medlens.generation.context import section_sentence_spans
 from medlens.inference.profiles import strict_json
 from medlens.ingestion.snapshots import load_snapshot, SnapshotError
 from medlens.parsing.pubmed import parse_pubmed_xml
-from medlens.synthesis_contract import validate_content
+from medlens.synthesis_contract import validate_published
+from medlens.verification import selected_results
 
 
 def verify_citation(citation, records):
@@ -82,9 +83,9 @@ def verify_synthesis(answer):
         return 0
     ids = {c["quote_id"] for claim in answer["claims"] for c in claim["citations"]
            if c["quote_id"] != claim.get("scope_quote_id")}
-    if (packet["status"] != "partial" or answer["status"] != "partial"
-            or validate_content(packet["summary"], packet["findings"], ids, packet["requested_count"]) != ids):
+    if packet["status"] != "partial" or answer["status"] != "partial" or "reason" in packet:
         raise ValueError("Summary references differ from the selected findings")
+    validate_published(packet, ids)
     return len(packet["findings"])
 
 
@@ -120,6 +121,8 @@ def verify(directory, response=None):
         for citation in claim["citations"]:
             verify_citation(citation, records)
             count += 1
+    if "study_evidence" in result and result["answer"].get("answer_style") == "source-findings":
+        selected_results(result["answer"]["claims"], result["study_evidence"])
     if job["request"]["generate"]:
         if not count:
             raise ValueError("No cited findings to verify")

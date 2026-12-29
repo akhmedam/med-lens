@@ -95,6 +95,7 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
             "inference/llama.py", "inference/llama_server.py",
             "generation/compact.py", "generation/context.py", "generation/study_fields.py",
             "generation/study_evidence.py", "generation/synthesis.py", "synthesis_contract.py",
+            "generation/claim_scope.py", "generation/verification.py", "verification.py",
             "generation/answers.py", "generation/reviews.py", "generation/contracts.py", "generation/quotes.py")}
     for name in ("generation/source_scope.py", "generation/source_findings.py"):
         path = Path(__file__).parent / name
@@ -244,7 +245,10 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         tick = perf_counter()
         save("answer")
         if generate and research_plan is not None and answer_style == "source-findings":
+            from medlens.generation.verification import verify_selection
             report["answer"] = planned_findings(ranking, scores)
+            verify_selection(report["answer"], research_plan, report["context"], report["study_evidence"],
+                             index, tokenizer)
         elif generate:
             # An empty context can abstain without constructing a language model.
             instance = model() if report["context"]["sources"] else SimpleNamespace(tokenizer=tokenizer,
