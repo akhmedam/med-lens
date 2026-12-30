@@ -96,6 +96,49 @@ class SelectionIntegrationTests(unittest.TestCase):
             self.assertTrue(all(c["pmid"] == claim["source_article_id"] for c in claim["citations"]))
         self.assertLessEqual(r["context"]["evidence_tokens"], 4000)
 
+    def run_with_screening_count(self, name, *, include_result):
+        body = paper("1", "Agent R and the fictional score")
+        count = "A total of 200 participants from 10 randomized controlled trials were included."
+        finding = "The fictional score fell by two points."
+        body = body.replace(finding, count + (" " + finding if include_result else ""))
+        return self.live.run_request(name, [search_json(["1"], 1), xml(body)],
+            question="Does agent R improve the fictional score?", answer_style="source-findings")
+
+    def test_screening_count_in_results_stays_in_evidence_but_not_in_finding_choices(self):
+        selector = TwoStageRuntime()
+        self.live.runtime_factory = lambda: selector
+        report = self.run_with_screening_count("screening", include_result=True)
+        passages = report["study_evidence"]["studies"][0]["passages"]
+        self.assertEqual([(p["quote_id"], p["role"]) for p in passages[:2]],
+                         [("E1.Q1", "study_context"), ("E1.Q2", "result")])
+        plan = report["answer"]["selector_menu"]["selection_article_plans"][0]
+        self.assertEqual(plan["finding_quote_ids"], ["E1.Q2"])
+        self.assertEqual(plan["scope_quote_ids"], ["E2.Q1"])
+        prompt = selector.calls[0][0]
+        self.assertIn("E1.Q1", prompt["messages"][1]["content"])
+        self.assertNotIn("E1.Q1", json.dumps(prompt["decoding_schema"]))
+        self.assertEqual(report["answer"]["verification"]["citation_status"], "exact")
+        self.assertEqual(report["answer"]["synthesis"]["summary"]["quote_ids"], ["E1.Q2"])
+
+    def test_selector_ignoring_the_screening_filter_still_fails_validation(self):
+        self.live.runtime.outputs = iter([{"articles": [{
+            "article_id": "1", "scope_quote_id": "E2.Q1",
+            "finding_quote_ids": ["E1.Q1", "E1.Q2"], "applicability": "answers_question",
+        }], "limitations": []}])
+        report = self.run_with_screening_count("invalid-count", include_result=True)
+        answer = report["answer"]
+        self.assertEqual(answer["status"], "validation_failed")
+        self.assertEqual(answer["validation_error"]["code"], "selection_result_role")
+        self.assertFalse(answer["claims"])
+        self.assertEqual(len(self.live.runtime.calls), 1)
+
+    def test_screening_count_alone_does_not_load_the_model(self):
+        report = self.run_with_screening_count("screening-only", include_result=False)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["answer"]["status"], "insufficient_evidence")
+        self.assertEqual(report["runtime_load_count"], 0)
+        self.assertFalse(report["answer"]["selector_menu"]["article_plans"][0]["finding_quote_ids"])
+
     def budget_run(self, name):
         events = [search_json(["1", "2", "3"], 3), xml(*(paper(str(i), "Exercise") for i in range(1, 4)))]
         return self.live.run_request(name, events, question="Does agent R improve the fictional score?",

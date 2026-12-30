@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 import asyncio
 import json
+import re
 import time
 from pathlib import Path
 from typing import Literal
@@ -11,6 +12,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 
 from .api_contract import SearchRequest
@@ -19,6 +21,7 @@ from .request_deadline import REQUEST_TIMEOUT_SECONDS, REQUEST_DELIVERY_RESERVE_
 from .pubmed_query import MAX_OVERRIDE_CHARS, MAX_QUESTION_CHARS
 from .question_plan import QuestionScopeError
 from .search_plan import preview_search
+from .web import router as web_router
 from .mvp import (ANSWER_STYLE, DEFAULT_CANDIDATE_LIMIT, DEFAULT_TOP_K,
                   MIN_CANDIDATE_LIMIT, MAX_CANDIDATE_LIMIT, MIN_TOP_K, MAX_TOP_K)
 
@@ -165,6 +168,14 @@ class _RequestTimingMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        origin, site = headers.get("origin"), headers.get("sec-fetch-site")
+        if origin is not None or site is not None:
+            host = headers.get("host", "")
+            local = re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", host, re.I)
+            if (not local or (origin is not None and origin != "http://" + host)
+                    or (scope["method"] == "POST" and site not in {None, "same-origin", "none"})):
+                return await _error(403, "invalid_origin", "Use the local MedLens page.")(scope, receive, send)
         state = scope.setdefault("state", {})
         state["medlens_submission_started"] = time.monotonic()
         async def observed_send(message):
@@ -208,6 +219,7 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
         lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.job_service = service
     app.add_middleware(_RequestTimingMiddleware, service=service)
+    app.include_router(web_router)
 
     @app.exception_handler(HTTPException)
     async def protocol_error(request, exc):
@@ -259,6 +271,23 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
         response.headers["Location"] = "/v1/requests/" + job["request_id"]
         response.headers["Cache-Control"] = "no-store"
         return _links(job)
+
+    @app.post("/v1/requests/{request_id}/cancel", status_code=202,
+              responses={404: {"description": "Unknown job"}, 409: {"description": "Job is not active"}})
+    async def cancel(request_id: str, request: Request):
+        """Request cancellation of one job. Poll until the supervisor confirms its final state."""
+        if request.headers.get("x-medlens-action") != "cancel":
+            return _error(400, "invalid_action", "Send X-MedLens-Action with the value cancel.")
+        try:
+            accepted = await run_in_threadpool(service.cancel_active, request_id=request_id)
+        except UnknownRequest:
+            return _error(404, "unknown_request", "Request not found.")
+        except OSError:
+            return _error(503, "storage_unavailable", "The stored request is unavailable.")
+        if not accepted:
+            return _error(409, "not_cancellable", "This request can no longer be cancelled.")
+        return JSONResponse({"request_id": request_id, "cancellation_requested": True},
+                            status_code=202, headers={"Cache-Control": "no-store"})
 
     @app.get("/v1/requests/{request_id}", response_model=JobResponse)
     async def get_request(request_id: str, response: Response, request: Request):

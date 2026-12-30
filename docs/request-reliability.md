@@ -31,8 +31,10 @@ confirmed, the service becomes unavailable rather than starting another job.
 CLI Ctrl+C signals the cancellation event and waits for the supervisor to
 stop the process tree. The last checkpoint and the final supervisor outcome
 stay separate. Closing an HTTP connection does not cancel work. Stopping the
-API server drains accepted work under its existing deadline. There is no
-manual cancel endpoint.
+API server drains accepted work under its existing deadline. The [browser
+workspace](interactive-web.md) can explicitly cancel its own job by ID.
+The service checks the ID and signals the worker under the same lock.
+Clients keep polling until they see a terminal state.
 
 On timeout, job execution is `failed` with `search_timeout`. The answer is
 `not_completed` unless the worker saved its completed quotation selection

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MedLens · Biomedical research</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.mjs"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.4 2.3C12.6 12 12 12.5 12 14m0 3h.01"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="up-left" viewBox="0 0 24 24"><path d="M18 18 6 6m0 10V6h10"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8.5 12l2.4 2.4 4.8-5.2"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 5.5l1.5 1.6L7 4M3 12l1.5 1.5L7 10.5M3 18h3"/></symbol>
+    <symbol id="bubble" viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-5 4v-4h0a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 9h10M7 13h7"/></symbol>
+    <symbol id="books" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/><path d="M17 3v5m-2.5-2.5h5"/></symbol>
+    <symbol id="cells" viewBox="0 0 24 24"><circle cx="6" cy="13" r="3.5"/><circle cx="16" cy="6" r="3"/><circle cx="17.5" cy="18" r="3"/><path d="m9 11 4.5-3M9 14.5l5.5 2M16 9l1 6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+  </svg>
+  <a class="skip" href="#workspace">Skip to research workspace</a>
+  <header>
+    <div class="brand"><img src="/assets/mark.svg" width="36" height="36" alt="">MedLens</div>
+    <div class="tools">
+      <span id="health" role="status">Checking service</span>
+      <button id="about" type="button" aria-label="How it works">
+        <svg aria-hidden="true"><use href="#help"/></svg><span>How it works</span>
+      </button>
+    </div>
+  </header>
+  <noscript>Enable JavaScript to use the local research workspace.</noscript>
+  <main>
+    <section class="sidebar" aria-labelledby="question-label">
+      <form id="form" autocomplete="off">
+        <div class="row heading">
+          <h1><label for="question" id="question-label">Research question</label></h1>
+          <button type="button" id="new" hidden><svg aria-hidden="true"><use href="#plus"/></svg>New</button>
+        </div>
+        <div class="field">
+          <textarea id="question" required maxlength="8000" rows="5" spellcheck="false" aria-describedby="privacy"
+            placeholder="Ask a biomedical question in English…"></textarea>
+          <div class="field-meta row">
+            <label for="limit">Article limit
+              <select id="limit">
+                <option value="10">10</option>
+                <option value="30">30</option>
+                <option value="100" selected>100</option>
+              </select>
+            </label>
+            <span id="counter">0 / 8,000</span>
+          </div>
+        </div>
+        <fieldset>
+          <legend>Research mode</legend>
+          <div class="switch">
+            <label><input type="radio" name="mode" value="answer" checked><svg aria-hidden="true"><use href="#bubble"/></svg>Answer + sources</label>
+            <label><input type="radio" name="mode" value="sources"><svg aria-hidden="true"><use href="#books"/></svg>Sources only</label>
+          </div>
+        </fieldset>
+        <button id="primary" type="submit" class="primary">
+          <span>Review search plan</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button id="cancel" type="button" hidden>Cancel search</button>
+        <p id="privacy"><svg aria-hidden="true"><use href="#shield"/></svg><span>Review the queries before sending them to PubMed. Analysis runs on this device.</span></p>
+      </form>
+      <div id="examples">
+        <h2>Try an example</h2>
+        <button type="button"><svg aria-hidden="true"><use href="#pulse"/></svg><span>What are the top 5 lifestyle habits for improving symptoms of depression?</span><svg aria-hidden="true"><use href="#up-left"/></svg></button>
+        <button type="button"><svg aria-hidden="true"><use href="#moon"/></svg><span>Does regular exercise improve sleep quality in adults?</span><svg aria-hidden="true"><use href="#up-left"/></svg></button>
+        <button type="button"><svg aria-hidden="true"><use href="#cells"/></svg><span>How does the gut microbiome influence immunity?</span><svg aria-hidden="true"><use href="#up-left"/></svg></button>
+      </div>
+    </section>
+    <section id="workspace" tabindex="-1" aria-label="Research workspace">
+      <div role="tablist" aria-label="Research views">
+        <button role="tab" id="tab-plan" aria-selected="true" aria-controls="plan"><svg aria-hidden="true"><use href="#list"/></svg>Search plan</button>
+        <button role="tab" id="tab-answer" aria-selected="false" aria-controls="answer" tabindex="-1"><svg aria-hidden="true"><use href="#bubble"/></svg>Answer</button>
+        <button role="tab" id="tab-sources" aria-selected="false" aria-controls="sources" tabindex="-1"><svg aria-hidden="true"><use href="#books"/></svg>Sources<span id="count" hidden></span></button>
+      </div>
+      <div id="progress" role="status" hidden></div>
+      <div id="error" role="alert" hidden></div>
+      <div id="announcement" class="sr" role="status"></div>
+      <div id="plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0"></div>
+      <div id="answer" role="tabpanel" aria-labelledby="tab-answer" tabindex="0" hidden></div>
+      <div id="sources" role="tabpanel" aria-labelledby="tab-sources" tabindex="0" hidden></div>
+      <footer>For research use only. Check the original studies before drawing conclusions.</footer>
+    </section>
+  </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="row">
+      <h2 id="guide-title">How MedLens works</h2>
+      <form method="dialog"><button aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    </div>
+    <h3>1. Review the search</h3>
+    <p>Ask in English. MedLens builds a search plan locally. Leave out personal or identifying details. Search terms may include your original wording.</p>
+    <h3>2. Search PubMed</h3>
+    <p>When you choose Search PubMed, MedLens sends the displayed queries and requests article records by ID from PubMed. The article limit covers all queries combined. Choose 10 or 30 for a shorter search. Ranking runs locally. Sources only skips Qwen.</p>
+    <h3>3. Inspect the evidence</h3>
+    <p>In answer mode, local Qwen selects passages and drafts a cited answer when possible. Check the sources for missing context. Automated checks can miss errors.</p>
+    <p>Questions, records and model output are saved on this computer. Closing the tab leaves a running request active. Use Cancel search to stop it.</p>
+  </dialog>
+</body>
+</html>

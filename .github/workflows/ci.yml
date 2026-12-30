@@ -68,6 +68,8 @@ jobs:
           python -m pip check
       - name: Lint
         run: python -m ruff check .
+      - name: Check browser request lifecycle
+        run: node --test tests/web_client.test.mjs
       - name: Offline regression suite
         run: python -m unittest discover -s tests -v
       - name: Build source and wheel distributions
@@ -86,6 +88,8 @@ jobs:
           assert [row["candidate_limit"] for row in plan["search_plan"]["queries"]] == [7, 3]
           for name in ("annotation.html", "biomedical_annotation.html", "confirmation_annotation.html"):
               assert (files("medlens.evaluation") / name).is_file(), name
+          for name in ("index.html", "app.css", "mark.svg", "app.mjs", "client.mjs", "result.mjs"):
+              assert (files("medlens.web") / name).is_file(), name
           PY
           medlens --help
           medlens-api --help

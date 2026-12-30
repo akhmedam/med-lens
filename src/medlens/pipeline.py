@@ -192,8 +192,12 @@ def run_question(index, question, *, encoder_factory, tokenizer, runtime_factory
         selector = SimpleNamespace(tokenizer=tokenizer, generate=generate_checked)
         while True:
             used = report["selection"]["context_pmids"]
+            # Repacking can reassign quote IDs. Keep setup in the catalog and
+            # scope choices, but never offer it as a finding, even in RESULTS.
+            context_only_ids = {row["quote_id"] for study in report["study_evidence"]["studies"]
+                                for row in study["passages"] if row["role"] == "study_context"}
             answer = generate_source_findings_answer(question, report["context"], selector,
-                source_articles={p: index.articles[p] for p in used})
+                source_articles={p: index.articles[p] for p in used}, context_only_ids=context_only_ids)
             code = answer.get("validation_error", {}).get("code")
             if (runtime is not None or not used or answer.get("status") != "validation_failed"
                     or code not in ("schema_limit", "input_limit")):

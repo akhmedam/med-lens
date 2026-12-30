@@ -41,4 +41,5 @@ medlens-api = "medlens.api_server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"medlens.web" = ["index.html", "*.css", "*.mjs", "*.svg"]
 "medlens.evaluation" = ["annotation.html", "biomedical_annotation.html", "confirmation_annotation.html"]

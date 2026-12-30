@@ -88,14 +88,19 @@ Ctrl+C during a search requests cancellation and waits for cleanup. The CLI
 then exits with code 130. The request directory retains its checkpoint and
 the supervisor outcome.
 
-## 4. Try the loopback API
+## 4. Try the local workspace and API
 
 ```powershell
 & $python -I scripts/serve_api.py --root $root
 ```
 
-In a second PowerShell session in the checkout, submit a public research topic
-and poll to a terminal state. The API accepts one job at a time.
+Open [the workspace](http://127.0.0.1:8000/) in a browser on this computer.
+Try **Sources only** with a limit of 10 for a short first run. Review the
+[search plan](interactive-web.md) and choose **Search PubMed**.
+
+To try the same local API directly, open a second PowerShell session in the
+checkout, submit a public research topic and poll to a terminal state.
+The API accepts one job at a time.
 
 ```powershell
 $base = 'http://127.0.0.1:8000'

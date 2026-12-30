@@ -25,6 +25,13 @@ a fabricated quote ID, MedLens suppresses all generated text.
 
 ## What is checked
 
+Before asking Qwen to select quotations, MedLens leaves study setup in
+the evidence catalog and excludes its IDs from the available findings.
+This includes sentences about the number of trials included in a review,
+even when they appear in the Results section. Eligible setup IDs can still
+describe the study population or comparison. If a model returns a setup ID
+as a finding anyway, MedLens rejects the selection.
+
 1. **Citation identity.** Before the quotation checkpoint, rebuild the
    study passages from the normalized abstracts, indexed windows and
    sentence boundaries. Resolve every ID and match the PMID, version,

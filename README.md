@@ -3,7 +3,8 @@
 MedLens searches PubMed for an English biomedical question, ranks papers locally,
 and drafts a [cited English summary](docs/local-synthesis.md) from selected
 study results. Readers can inspect the original quotations and study context.
-It provides an interactive terminal and a local HTTP API.
+Use the [browser workspace](docs/interactive-web.md), interactive terminal
+or local HTTP API.
 
 This is a research tool. Source selection can make scientific or scope errors;
 results require human review and are not clinical advice. See the
@@ -66,8 +67,10 @@ To preview the [research plan](docs/question-planning.md) offline on Windows, ru
 ```
 
 The preview shows the scope, item limit and [PubMed searches](docs/pubmed-search-plan.md).
-Ranked evidence synthesis is still in development. Start the local API with
-`.venv/bin/medlens-api`.
+Start the browser workspace with `.venv/bin/medlens-api` on macOS
+or follow the [Windows steps](docs/windows-setup.md).
+Open [MedLens on this device](http://127.0.0.1:8000/). Review the exact
+search expressions locally before choosing **Search PubMed**.
 See the [CLI guide](docs/interactive-cli.md) and [API contract](docs/local-api.md).
 
 ## How it works

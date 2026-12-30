@@ -49,10 +49,12 @@ transformations, timings and the unchanged question.
 
 | Endpoint | Behavior |
 | --- | --- |
+| `GET /` | [English browser workspace](interactive-web.md). Its packaged assets use the same local origin. |
 | `GET /health` | `200` for ready/busy; `503` for stopping/unavailable/closed; no model load. |
 | `POST /v1/plan` | `200` returns the [local question plan](question-planning.md) with a `search_plan`. Accepts `question` and optional `limit` and `pubmed_query`. No job or PubMed request. |
 | `POST /v1/requests` | `202` accepts one job with its `research_plan` and `search_plan`. `409 service_busy` rejects concurrent work without queueing. |
 | `GET /v1/requests/{request_id}` | `200` returns current/persisted job; `404` for an unknown or invalid ID. |
+| `POST /v1/requests/{request_id}/cancel` | Send `X-MedLens-Action: cancel`. Returns `202` when signalled, `409` when the request can no longer be cancelled, `404` for an unknown request. |
 | `GET /openapi.json` | Machine-readable request and response schemas. |
 
 Inputs are strict: unknown fields and numeric strings are rejected. JSON must
@@ -190,9 +192,16 @@ Closing an HTTP connection does not cancel an accepted job. Ctrl+C stops
 admission and waits for the current job and runtime cleanup. Uncertain cleanup
 or storage failure makes the service unavailable. Completed jobs remain readable
 after restart; abrupt termination does not resume unfinished jobs automatically.
-There is no manual cancel endpoint or global admission coordination between
-separate application processes. Automatic deadline termination remains active
-while the service drains accepted work.
+Cancellation only signals the active job with that ID. A successful response
+includes `cancellation_requested: true`. Continue polling the original ID.
+If normal completion won the race, the final record may still be successful.
+The service retains the slot through worker cleanup. Separate application
+processes do not coordinate admission.
+
+The page uses relative same-origin requests. Browser requests with a foreign
+origin are rejected. The cancellation action requires an explicit header.
+The page does not load external scripts, fonts or styles. This service is
+for one trusted local user and provides no account or tenant separation.
 
 ## Historical API integration evidence
 
