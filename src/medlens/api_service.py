@@ -217,9 +217,14 @@ class JobService:
                 raise ServiceUnavailable("Search service could not start this request.") from None
             return deepcopy(job)
 
-    def cancel_active(self):
-        """Ask the isolated worker to stop. Keep the lane until cleanup is confirmed."""
+    def cancel_active(self, *, request_id=None):
+        """Only the CLI owns the active lane. HTTP callers must name the job."""
         with self._lock:
+            if request_id is not None and request_id != self._active_id:
+                # Check identity under the same lock as the event. An old tab
+                # must never stop the next job, even during a worker handoff.
+                self.get(request_id)  # Unknown IDs stay indistinguishable from missing jobs.
+                return False
             if self._cancel_event is None:
                 return False
             self._cancel_event.set()
