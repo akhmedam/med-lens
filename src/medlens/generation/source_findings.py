@@ -206,7 +206,7 @@ def _finding_array(plan, ids, scope, *, minimum=0, direct=False):
     return options[0] if len(options) == 1 else {'anyOf': options}
 
 
-def scope_plans(question, context, indexed, source_articles):
+def scope_plans(question, context, indexed, source_articles, *, context_only_ids=frozenset()):
     from medlens.generation.context import (section_sentence_spans,normalized_label,
         source_section,verify_source_sentence_spans,coverage_role,SERVICE_LABELS)
     guard=_guard_module();guard_sha=hashlib.sha256(Path(guard.__file__).read_bytes()).hexdigest()
@@ -253,7 +253,8 @@ def scope_plans(question, context, indexed, source_articles):
             explicit_background=category in {'background','objective'}or bool(re.match(
                 r'^(?:background|introduction|objectives?|aims?|purpose|rationale|context)\b',label))
             content_other=role=='other' and label not in SERVICE_LABELS|noncontent and not explicit_background
-            if ((role in {'results','conclusions','unstructured'} or content_other)
+            if (qid not in context_only_ids
+                    and (role in {'results','conclusions','unstructured'} or content_other)
                     and not guard.procedural_only_sentence(quote['quote'])):
                 finding_ids.append(qid)
             if actual_animal:
@@ -481,7 +482,7 @@ def _required_adult_card_admission(question, claims, checks):
 
 
 def generate_source_findings_answer(question,context,runtime,*,source_articles,cached_calls=None,
-                                    review_protocol=LEGACY_REVIEW_VERSION):
+                                    review_protocol=LEGACY_REVIEW_VERSION, context_only_ids=frozenset()):
     if cached_calls:raise ValueError('Scoped source-findings requires fresh selection')
     if review_protocol!=LEGACY_REVIEW_VERSION:raise ValueError('No alternative model support review in this mode')
     if not isinstance(question,str)or not question.strip():raise AnswerError('Question is required')
@@ -503,7 +504,8 @@ def generate_source_findings_answer(question,context,runtime,*,source_articles,c
         indexed=quote_catalog(context,runtime.tokenizer);eligible,menu,meta=bounded_selector_menu(indexed)
         out.update(quote_catalog_sha256=indexed['sha256'],full_quote_catalog_tokens=indexed['tokens'],
             generator_evidence_payload=menu,generator_evidence_tokens=len(runtime.tokenizer.encode(menu,add_special_tokens=False)),selector_menu=meta)
-        plans,checks=scope_plans(question,context,indexed,source_articles);out['scope_checks']=checks
+        plans,checks=scope_plans(question,context,indexed,source_articles,context_only_ids=context_only_ids)
+        out['scope_checks']=checks
         out['selector_menu']['article_plans']=plans
         if not eligible:return {**out,'status':'insufficient_evidence','reason':'no-bounded-source-quotes'}
         if not any(p['allow_direct']for p in plans):
