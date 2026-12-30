@@ -30,8 +30,10 @@ MODULE = 'medlens.generation.source_findings'
 
 
 def guarded_module():
+    from medlens.generation.source_findings import MAX_QUOTE_CHARS
     module = ModuleType(MODULE)
-    def generate(question, context, instance, *, source_articles):
+    module.MAX_QUOTE_CHARS = MAX_QUOTE_CHARS
+    def generate(question, context, instance, *, source_articles, context_only_ids=frozenset()):
         return {'status': 'insufficient_evidence', 'claims': [], 'model_calls': [],
                 'answer_style': 'source-findings', 'reason': 'fictional-stub'}
     module.generate_source_findings_answer = Mock(side_effect=generate)
@@ -89,6 +91,7 @@ class AnswerStyleTests(unittest.TestCase):
         self.assertTrue(all(n <= 2 for n in Counter(s['pmid'] for s in report['context']['sources']).values()))
         call = module.generate_source_findings_answer.call_args
         self.assertIs(call.kwargs['source_articles'], index.articles)
+        self.assertNotIn('context_only_ids', call.kwargs)
         self.assertIs(call.args[2], instance)
         self.assertEqual(instance.calls, [])
         self.assertIn('generation/source_scope.py', report['implementation_sha256'])
@@ -153,7 +156,7 @@ class AnswerStyleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); module = guarded_module(); instance = runtime()
             client, _, _ = make_client([search_json(['1'], 1), search_json([], 0),
-                                        xml(body='A fictional complete finding.')])
+                                        xml(body='Ten trials were included. A fictional complete finding.')])
             with patch.dict(sys.modules, {MODULE: module}):
                 report = run_live_question('Question?', root/'one', root/'cache', client=client,
                     tokenizer_loader=lambda: (BgeTokenizer(), INFO), encoder_info=LiveEncoder().info,
@@ -163,6 +166,7 @@ class AnswerStyleTests(unittest.TestCase):
             self.assertEqual(report['answer_style'], 'source-findings')
             self.assertEqual(module.generate_source_findings_answer.call_count, 1)
             self.assertEqual(set(module.generate_source_findings_answer.call_args.kwargs['source_articles']), {'1'})
+            self.assertEqual(module.generate_source_findings_answer.call_args.kwargs['context_only_ids'], {'E1.Q1'})
             client, _, _ = make_client([search_json([], 0), search_json([], 0)])
             forbidden = Mock(side_effect=AssertionError('Empty request must not load weights'))
             empty = run_live_question('Question?', root/'empty', root/'cache', client=client,
