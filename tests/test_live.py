@@ -13,6 +13,7 @@ from medlens.cli_output import render_result
 from medlens.live import run_live_question
 from medlens.pubmed_query import plan_query
 from medlens.question_plan import QuestionScopeError, require_plan
+from medlens.request_progress import Progress, search_counts
 from medlens.ingestion.pubmed import PubMedError
 from pubmed_helpers import make_client, search_json
 from test_shared_corpus import Encoder as PassageEncoder, INFO
@@ -55,6 +56,29 @@ class LiveTests(unittest.TestCase):
             tokenizer_loader=lambda:(self.tokenizer,INFO),encoder_info=Encoder().info,
             encoder_factory=self.factory,answer_tokenizer_loader=AnswerTokenizer,
             runtime_factory=self.runtime_factory,release_accelerator=lambda:self.loads.append('release'),**kwargs)
+
+    def test_progress_reports_only_retrieved_counts_before_encoding(self):
+        events = []
+        report = self.run_request('progress', [search_json(['1'], 1), PubMedError("PRIVATE"), xml()],
+            question="Top 5 habits for sleep", limit=10, generate=False,
+            progress=Progress(lambda stage, status, counts: events.append((stage, counts))))
+        self.assertEqual(report["status"], "complete")
+        observed = dict(events)
+        self.assertIsNone(observed["pubmed-download"])
+        self.assertEqual(observed["parsing"], {"fetched_article_count": 1, "queries": [
+            {"status": "complete", "total_count": 1, "returned_count": 1}, {"status": "failed"}]})
+        self.assertEqual(observed["passage-embeddings"], observed["parsing"])
+        self.assertNotIn("PRIVATE", json.dumps(events))
+
+    def test_progress_rejects_impossible_totals_and_counts_over_budget(self):
+        plan = {"queries": [{"candidate_limit": 7}, {"candidate_limit": 3}]}
+        def snapshot(fetched, count):
+            return search_counts({"fetched_article_count": fetched, "queries": [
+                {"status": "complete", "total_count": 2, "returned_count": 2},
+                {"status": "complete", "total_count": 8, "returned_count": count}]}, plan)
+        self.assertEqual(snapshot(3, 2)["fetched_article_count"], 3)
+        for fetched, count in [(5, 2), (1, 2), (5, 4), (True, 1), (2, False), (2, -1)]:
+            self.assertIsNone(snapshot(fetched, count))
 
     def test_only_search_terms_reach_pubmed_and_original_question_reaches_local_ranking(self):
         question = '  What are the top 5 lifestyle habits for improving symptoms of depression?  '

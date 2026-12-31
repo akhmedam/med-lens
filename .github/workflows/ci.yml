@@ -88,7 +88,7 @@ jobs:
           assert [row["candidate_limit"] for row in plan["search_plan"]["queries"]] == [7, 3]
           for name in ("annotation.html", "biomedical_annotation.html", "confirmation_annotation.html"):
               assert (files("medlens.evaluation") / name).is_file(), name
-          for name in ("index.html", "app.css", "mark.svg", "app.mjs", "client.mjs", "result.mjs"):
+          for name in ("index.html", "app.css", "mark.svg", "app.mjs", "client.mjs", "result.mjs", "presentation.mjs"):
               assert (files("medlens.web") / name).is_file(), name
           PY
           medlens --help

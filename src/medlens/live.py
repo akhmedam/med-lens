@@ -17,6 +17,7 @@ from medlens.ingestion.snapshots import download_searches
 from medlens.parsing.dataset import build_dataset, load_dataset
 from medlens.pipeline import run_question, validate_answer_style
 from medlens.question_plan import require_plan
+from medlens.request_progress import publish, search_counts
 from medlens.search_plan import BATCH_SIZE, WORK_SECONDS, plan_search, primary_query_plan
 from medlens.reporting import render_report
 from medlens.retrieval.bge_tokenizer import MODEL_ID, REVISION
@@ -77,6 +78,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
     report = {'schema_version': 1, 'question': question, 'status': 'running', 'stage': 'setup',
               'runtime_load_count': 0, 'answer_style': answer_style, 'created_at': datetime.now(timezone.utc).isoformat()}
 
+    counts = None
+
     def save(value):
         nonlocal report
         report = value
@@ -88,7 +91,7 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
                               ('report.html', render_report(value))]:
             temporary = output/(name+'.tmp')
             temporary.write_text(payload, encoding='utf-8');temporary.replace(output/name)
-        if progress:progress(value['stage'], value['status'])
+        publish(progress, value['stage'], value['status'], counts)
 
     def stage(name):
         report['stage'] = name
@@ -168,6 +171,8 @@ def run_live_question(question, output, cache_root, *, tokenizer_loader, encoder
             fetched_article_count=len(sm['pmids']), retrieved_started_at=sm['started_at'],
             retrieved_finished_at=sm['finished_at'],
             request_attempts=attempts)
+        counts = search_counts({'fetched_article_count': len(sm['pmids']),
+                                'queries': search_plan['queries']}, search_plan)
         stage('parsing')
         dm = measure('parsing', lambda: build_dataset(output/'snapshot', output/'dataset', allow_partial=partial))
         live['dataset_id'] = dm['dataset_id']

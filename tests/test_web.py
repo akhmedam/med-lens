@@ -71,7 +71,7 @@ class WebTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
         for asset, kind in [("app.css", "text/css"), ("mark.svg", "image/svg+xml"),
                             ("app.mjs", "text/javascript"), ("client.mjs", "text/javascript"),
-                            ("result.mjs", "text/javascript")]:
+                            ("result.mjs", "text/javascript"), ("presentation.mjs", "text/javascript")]:
             body = self.client.get("/assets/" + asset)
             self.assertEqual(body.status_code, 200)
             self.assertIn(kind, body.headers["content-type"])
@@ -136,6 +136,33 @@ class WebTests(unittest.TestCase):
                 else:
                     status = "not_requested" if mode == "sources" else "insufficient_evidence"
                     self.assertEqual(data["result"]["answer"]["status"], status)
+
+    def test_poll_counts_during_processing_keep_result_private_and_yield_to_final_report(self):
+        counts = {"fetched_article_count": 4, "queries": [
+            {"status": "complete", "returned_count": 4, "total_count": 200}, {"status": "failed"}]}
+
+        def replay(request, output, progress):
+            progress.update("passage-embeddings", "running", {**counts, "debug": "PRIVATE"})
+            self.runner.started.set()
+            self.runner.release.wait(5)
+            return {"status": "complete", "stage": "complete", "live": {"fetched_article_count": 4},
+                    "answer": {"status": "not_requested", "claims": []}}
+
+        service = JobService(self.root / "counts", replay)
+        with TestClient(create_app(service)) as client:
+            response = client.post("/v1/requests", json={"question": "Top 5 habits for sleep", "generate": False})
+            path = response.headers["location"]
+            try:
+                self.assertTrue(self.runner.started.wait(2))
+                running = client.get(path).json()
+                self.assertEqual(running["search_progress"], counts)
+                self.assertIsNone(running["result"])
+            finally:
+                self.runner.release.set()
+            service._future.result(timeout=3)
+            terminal = client.get(path).json()
+            self.assertIsNone(terminal.get("search_progress"))
+            self.assertEqual(terminal["result"]["search"]["fetched_article_count"], 4)
 
     def test_browser_can_resolve_a_partial_answer_to_public_study_passages(self):
         import test_live_synthesis as live

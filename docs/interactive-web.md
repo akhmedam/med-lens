@@ -42,6 +42,30 @@ It does not test the installed models.
 This is a research tool. [Automated checks](claim-verification.md) can miss
 scientific errors. An exact quotation may still be irrelevant to a question.
 
+## Read the results
+
+- **Search plan** follows the latest stage reported by the service. The
+  timer measures elapsed time from submission in this tab. The server
+  enforces the deadline and reports the final duration after cleanup.
+  Query counts appear after retrieval. Each query has its own total, so a
+  paper in both searches counts once in the retrieved total. Check the
+  search date in UTC and any failed or capped searches before drawing conclusions.
+- **Answer** puts the partial summary above findings grouped by theme.
+  A request for five themes might yield two. They are unranked.
+  **Results vary** flags mixed signals, opposite directions, or a null
+  result alongside another signal in the same theme. Read both findings
+  and compare populations and outcomes before interpreting the difference.
+- **Citations** use the order in which the answer mentions articles.
+  For instance, [1a] and [1b] lead to different passages of article [1].
+  Repeated citations point to the same excerpt. Press Enter or Space on a
+  citation, then **Back to answer** or Escape to return to the exact button.
+  **Sources** keeps the original quotation IDs for comparison with exported
+  reports. Opening a PubMed record is a separate action.
+- **Limitations** explain missing information and withheld findings.
+  A failed summary may leave only exact quotations. If the browser cannot
+  match a citation to the correct version and passage, it withholds
+  the generated text. Missing titles and dates are never inferred.
+
 ## When a search cannot finish
 
 - **Clarification** leaves the question editable and submits no search.
@@ -56,6 +80,9 @@ scientific errors. An exact quotation may still be irrelevant to a question.
 - **Failed or timed out** means execution failed. Review any retained
   articles or quotations. If Qwen is unavailable, try **Sources only**.
   The deadline covers the entire job, including local model startup.
+  **Review plan to retry** starts a local preview. Only **Search PubMed**
+  submits another request. A smaller article limit can help after a timeout.
+- **No matches** means the search returned zero records. Try broader terms.
 - **Insufficient evidence** means execution succeeded but the excerpts
   could not support an answer. Inspect Sources or refine the question.
 

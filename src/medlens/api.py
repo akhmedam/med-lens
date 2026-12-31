@@ -72,6 +72,8 @@ class JobResponse(BaseModel):
         description="Local question scope at admission. Older jobs have no saved plan.")
     search_plan: dict | None = Field(default=None,
         description="Planned PubMed expressions and shared limits at admission.")
+    search_progress: dict | None = Field(default=None,
+        description="Unique records fetched and per-query counts after PubMed retrieval, before final results.")
     mvp_policy: dict | None = Field(default=None,
         description="Frozen application policy for this job; null for jobs predating policy records.")
     result: dict | None = None

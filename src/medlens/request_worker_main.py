@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def main():
     from medlens.api_backend import make_inline_runner
     from medlens.api_contract import SearchRequest
+    from medlens.request_progress import Progress
     from medlens.request_worker import (_atomic_json, _read_json, _request_digest, _save_quotations, _worker_envelope,
                                        WORKER_PROTOCOL)
     path = Path(sys.argv[1])
@@ -36,15 +37,16 @@ def main():
             or value.get("request_sha256") != _request_digest(request)
             or not isinstance(value.get("nonce"), str) or len(value["nonce"]) != 48):
         raise ValueError("Invalid request-worker submission identity")
-    def progress(stage, status):
+    def progress(stage, status, counts):
         if stage == "synthesis" and status == "running":
             _save_quotations(path.with_name("worker-quotations.json"), request, value["nonce"],
                              _read_json(Path(value["output"]) / "run.json"))
-        _atomic_json(path.with_name("worker-progress.json"), {"stage": stage, "status": status})
+        _atomic_json(path.with_name("worker-progress.json"), {
+            "stage": stage, "status": status, "search_progress": counts})
     backend, gpu, llama_dir = sys.argv[2:]
     run = make_inline_runner(value["root"], value["cache_root"], backend=backend,
                              gpu=int(gpu), llama_dir=llama_dir or None)
-    report = run(request, value["output"], progress)
+    report = run(request, value["output"], Progress(progress))
     # Early setup/network failures may precede answer construction. Give these
     # failures an explicit uncompleted answer without repairing malformed success.
     if isinstance(report, dict) and report.get("status") in {"failed", "interrupted"} and "answer" not in report:

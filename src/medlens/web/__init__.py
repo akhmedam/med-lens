@@ -11,7 +11,7 @@ from ..verification import REASONS
 
 router = APIRouter(include_in_schema=False)
 _ASSETS = {"app.css": "text/css", "app.mjs": "text/javascript", "client.mjs": "text/javascript",
-           "result.mjs": "text/javascript", "mark.svg": "image/svg+xml"}
+           "result.mjs": "text/javascript", "presentation.mjs": "text/javascript", "mark.svg": "image/svg+xml"}
 _HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
