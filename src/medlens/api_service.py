@@ -23,6 +23,7 @@ from .question_plan import require_plan
 from .search_plan import plan_search
 from .mvp import policy_snapshot
 from .request_deadline import RequestBudget
+from .request_progress import Progress, search_counts
 from .storage import is_link
 
 
@@ -230,7 +231,7 @@ class JobService:
             self._cancel_event.set()
             return True
 
-    def _progress(self, request_id, stage, status):
+    def _progress(self, request_id, stage, status, counts):
         with self._lock:
             job = self._jobs.get(request_id)
             if job is None or job["status"] != "running":
@@ -238,6 +239,9 @@ class JobService:
             # A pipeline 'complete' checkpoint can precede runtime.close().
             # Job state and lane ownership remain running until runner returns.
             job.update(stage=_stage(stage), updated_at=_now())
+            snapshot = search_counts(counts, job["search_plan"])
+            if snapshot is not None:
+                job["search_progress"] = snapshot
             self._persist(job)
 
     def _run(self, request_id, request, budget):
@@ -253,7 +257,7 @@ class JobService:
                 job.update(status="running", stage="setup", started_at=_now(), updated_at=_now())
                 self._persist(job)
             output = self._directory(request_id) / "run"
-            progress = lambda stage, status: self._progress(request_id, stage, status)
+            progress = Progress(lambda stage, status, counts: self._progress(request_id, stage, status, counts))
             bounded = getattr(self._runner, "run_with_budget", None)
             report = (bounded(request, output, progress, budget, cancel_event=self._cancel_event) if callable(bounded)
                 else self._runner(request, output, progress))
@@ -288,6 +292,10 @@ class JobService:
                 job = self._jobs[request_id]
                 job.update(status=status, stage=stage, result=result, error=error,
                     finished_at=_now(), updated_at=_now())
+                # The final search report takes precedence. A timeout may leave
+                # only the observed counts, without any readable source records.
+                if (result or {}).get("search", {}).get("fetched_article_count") is not None:
+                    job.pop("search_progress", None)
                 job["timing"].update(terminal_after_cleanup_seconds=budget.elapsed(),
                     cleanup_confirmed=not failed_cleanup)
                 self._unavailable = self._unavailable or failed_cleanup or failed_progress

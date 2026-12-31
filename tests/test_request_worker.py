@@ -39,7 +39,8 @@ if mode.get('hang') or mode.get('leave_child'):
         raise SystemExit(1)
     if os.name == 'posix':
         signal.signal(signal.SIGTERM, stop)
-(path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'answer','status':'running'}))
+(path.parent / 'worker-progress.json').write_text(json.dumps({'stage':'answer','status':'running',
+    'search_progress':mode.get('search_progress')}))
 if mode.get('synthesis'):
     saved = {'schema_version':1,'question':value['request']['question'],'status':'failed','stage':'synthesis',
         'answer_style':value['request']['answer_style'], 'selection':{'context_pmids':['1']},
@@ -325,6 +326,28 @@ class RequestWorkerTests(unittest.TestCase):
         self.assertEqual(job['result']['answer']['status'], 'not_completed')
         self.assertTrue(job['result']['native_worker_cleanup']['confirmed'])
         self.assertEqual(service.health()['status'], 'ready')
+
+    def test_worker_progress_exposes_counts_before_results_and_retains_them_on_cancel(self):
+        self.mode({"wait": True, "search_progress": {"fetched_article_count": 2,
+            "queries": [{"status": "complete", "total_count": 12, "returned_count": 2,
+                         "debug": "PRIVATE"}], "private_path": "PRIVATE"}})
+        service = JobService(self.root / "counts", self.runner())
+        self.addCleanup(service.close)
+        self.addCleanup(service.cancel_active)
+        key = service.submit(self.request)["request_id"]
+        end = time.monotonic() + 4
+        while time.monotonic() < end and service.get(key)["stage"] != "answer":
+            time.sleep(.02)
+        running = service.get(key)
+        self.assertEqual(running["status"], "running")
+        self.assertIsNone(running["result"])
+        self.assertEqual(running["search_progress"], {"fetched_article_count": 2, "queries": [
+            {"status": "complete", "total_count": 12, "returned_count": 2}]})
+        self.assertNotIn("PRIVATE", json.dumps(running))
+        service.cancel_active(request_id=key)
+        service._future.result(timeout=5)
+        self.assertEqual(service.get(key)["search_progress"], running["search_progress"])
+        self.assertEqual(service.get(key)["status"], "interrupted")
 
     def test_progress_callback_failure_terminates_worker_and_preserves_cleanup_proof(self):
         self.mode({'wait':True})

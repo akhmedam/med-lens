@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from .request_deadline import RequestBudget
+from .request_progress import publish
 from .mvp import policy_snapshot, select_backend
 from .storage import is_link
 
@@ -277,7 +278,7 @@ class IsolatedRunner:
                         if (not isinstance(checkpoint, dict) or checkpoint.get("stage") not in _REPORT_STAGES
                                 or checkpoint.get("status") not in {"running", "complete", "failed", "interrupted"}):
                             raise ValueError("Invalid request-worker progress")
-                        value = (checkpoint["stage"], checkpoint["status"])
+                        value = (checkpoint["stage"], checkpoint["status"], checkpoint.get("search_progress"))
                     except (OSError, ValueError, KeyError, TypeError):
                         # Missing/atomic-replacement checkpoints are normal while
                         # the child is starting. Callback failures are not.
@@ -286,7 +287,7 @@ class IsolatedRunner:
                         stage = value[0]
                         if progress:
                             try:
-                                progress(*value)
+                                publish(progress, *value)
                             except Exception as exc:
                                 raise _ProgressFailure("Durable request progress failed") from exc
                         last_progress = value
