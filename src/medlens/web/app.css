@@ -155,7 +155,17 @@ dialog p:last-child { margin-top: 20px }
 .card .row { gap: 10px; flex-wrap: wrap }
 code { display: block; color: #bdeede; white-space: pre-wrap; font: 15px/1.6 Consolas, monospace }
 .notice, #error { color: #f7cd96; background: #241e19; border-color: #4f3927; font-size: 15px }
-#error, #progress { margin-top: 24px }
+#error, #progress { margin-top: 20px; overflow-wrap: anywhere }
+#search-info {
+  margin-top: 19px; font-size: 13px; font-variant-numeric: tabular-nums;
+  line-height: 1.7; color: #b0becb
+}
+#progress:not([hidden]) + #search-info { margin-top: 10px }
+#search-info:not([hidden]) + #error { margin-top: 13px }
+#error { padding: 13px 17px; border-radius: 11px }
+#retry { align-self: flex-start; min-height: 42px; color: var(--accent); font-size: 14px; font-weight: 600 }
+#retry:hover, .passage-links button:hover { text-decoration: underline }
+#elapsed { margin-left: auto; font-size: 13px; color: #acd6cd; font-variant-numeric: tabular-nums }
 #progress {
   display: flex; align-items: center; gap: 12px; padding: 15px 18px;
   background: #122420; border-color: #214940; color: #93ebd4
@@ -167,8 +177,35 @@ code { display: block; color: #bdeede; white-space: pre-wrap; font: 15px/1.6 Con
 @keyframes spin { to { transform: rotate(360deg) } }
 blockquote { border-left: 2px solid #3c726a; padding-left: 15px; margin: 15px 0; white-space: pre-wrap }
 .quote-id, .ref { font-size: 13px; color: #8cebd3; font-weight: 600 }
-.ref { margin-left: 6px; padding: 2px 6px; background: #18352f; vertical-align: 1px }
+.ref { margin-left: 5px; padding: 2px 7px; background: #18352f; vertical-align: 1px; min-height: 26px }
 .ref:hover { text-decoration: underline }
+.source a, .passage-links button { color: #86dfcc; font-size: 14px }
+.source a { text-decoration-color: #437267 }
+.source a:hover { text-decoration-color: currentColor }
+.source blockquote { scroll-margin-block: 6rem; padding: 10px 15px; border-radius: 0 8px 8px 0 }
+.source blockquote:focus, .source blockquote:focus-within {
+  border-color: var(--accent); background: #142a29; outline: 1px solid #347267
+}
+.passage-links { padding-top: 11px; font-weight: 500 }
+.passage-links a { margin-left: auto }
+.passage-links button { min-height: 32px }
+.result-heading .overline { color: #f0c991; margin-bottom: 5px }
+.summary-text { font-size: clamp(17px, 2.45cqw, 20px); line-height: 1.65; color: #ecf1f7 }
+.findings-header { flex-wrap: wrap; gap: 8px; margin: 8px 0 -6px }
+.findings-header h3, .limitations h3 { font-size: 15px; color: #cdd7e0 }
+.theme h3 { font-size: 18px; color: #9debd9 }
+.badge {
+  border-radius: 6px; padding: 3px 9px; font-size: 13px; font-weight: 550;
+  color: #f8cc93; background: #35291f; border: 1px solid #55422c
+}
+.finding + .finding { border-top: 1px solid var(--edge); padding-top: 13px; margin-top: 13px }
+.finding p { line-height: 1.65 }
+.finding .meta { margin-top: 5px }
+.limitations { background: var(--side); border-radius: 12px; padding: 16px 21px }
+.limitations ul { margin-top: 8px; font-size: 14px; line-height: 1.55 }
+.limitations li::marker { color: #caac85 }
+.original .ref { margin-left: 0 }
+.original summary { font-size: 15px; font-weight: 550 }
 details summary { cursor: pointer; color: #dfe7ef }
 details p { margin-top: 12px }
 ul { padding-left: 20px; margin: 0; color: #c8d3df; font-size: 15px }
@@ -224,6 +261,13 @@ li + li { margin-top: 6px }
   #about::before { margin-right: 4px }
 }
 @media (max-width: 540px) {
+  #progress { padding: 12px; flex-wrap: wrap; gap: 7px 10px; font-size: 14px }
+  #stage { flex: 1 1 145px }
+  #elapsed { font-size: 12px }
+  .source blockquote { padding: 10px; margin-bottom: 0 }
+  .passage-links button, .passage-links a { font-size: 13px }
+  .limitations { padding: 14px 16px }
+  .ref { min-height: 31px; min-width: 33px }
   :root { --gutter: 17px }
   .brand { font-size: 21px; gap: 7px }
   .brand img { width: 29px; height: 29px }

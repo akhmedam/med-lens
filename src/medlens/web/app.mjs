@@ -1,4 +1,5 @@
 import { Research, api, outcome } from "./client.mjs";
+import { count, number, searchView, references } from "./presentation.mjs";
 import { el, showPlan, showSources, showAnswer, records, jobMessage } from "./result.mjs";
 
 const $ = id => document.getElementById(id);
@@ -14,7 +15,7 @@ const stages = {
   "passage-embeddings": "Encoding passages locally", "index-validation": "Checking the local index",
   retrieval: "Ranking articles", "retrieval-complete": "Selecting evidence",
   context: "Preparing citations", "context-complete": "Checking selected passages",
-  reranking: "Reviewing article order", "reranking-complete": "Preparing evidence",
+  reranking: "Preparing article order", "reranking-complete": "Preparing evidence",
   answer: "Selecting quotations", synthesis: "Drafting and checking the answer",
   complete: "Finishing the request", "runtime-cleanup": "Releasing local models"
 };
@@ -42,7 +43,18 @@ tabs.forEach((tab, i) => {
   });
 });
 
-function follow({ details, card }) {
+let returnLink;
+function follow({ details, card, back }, trigger) {
+  if (returnLink) returnLink.hidden = true;
+  returnLink = back;
+  back.hidden = false;
+  back.onclick = () => {
+    select(answer);
+    trigger.focus({ preventScroll: true });
+    trigger.scrollIntoView({ block: "center" });
+    back.hidden = true;
+    returnLink = null;
+  };
   select(sources);
   const group = details.parentElement.closest("details");
   if (group) group.open = true;
@@ -50,6 +62,9 @@ function follow({ details, card }) {
   card.focus({ preventScroll: true });
   card.scrollIntoView({ block: "center" });
 }
+sources.addEventListener("keydown", event => {
+  if (event.key === "Escape" && returnLink) returnLink.click();
+});
 
 // A local vector illustration. Render the far strand first at each crossing.
 function helix() {
@@ -131,11 +146,45 @@ function button(label, disabled) {
   $("primary").disabled = disabled;
 }
 
+let started;
+function progressInfo(state, changed) {
+  const { phase, job, cancelling } = state;
+  const running = phase === "running";
+  if (changed && phase === "submitting") started = performance.now();
+  const stage = job?.stage === "answer" && !state.generate ? "Preparing source records" : stages[job?.stage];
+  const progress = { preview: "Preparing your plan locally", submitting: "Submitting search",
+    running: cancelling ? "Stopping the search and releasing resources" : stage || "Running search" }[phase];
+  $("progress").hidden = !progress;
+  message("stage", progress || "");
+  const budget = job?.timing?.timeout_seconds;
+  const limit = count(budget) ? " / " + budget + "s limit" : "";
+  message("elapsed", running ? Math.floor((performance.now() - started) / 1000) + "s" + limit : "");
+  const view = searchView(job, state.plan);
+  const info = [view.searched && ("Searched " + view.searched + " UTC"),
+    count(view.fetched) && (number(view.fetched) + " retrieved")];
+  if (job?.result) {
+    if (job.result.articles?.length) info.push(job.result.articles.length + " ranked");
+    const seconds = job.timing?.terminal_after_cleanup_seconds;
+    if (Number.isFinite(seconds)) info.push(seconds.toFixed(1) + "s");
+  }
+  message("search-info", info.filter(Boolean).join(" · "));
+  const warnings = (job?.result?.answer?.warnings || [])
+    .filter(w => !view.partial || w.code !== "incomplete_pubmed_search").map(w => w.message);
+  if (view.partial) warnings.unshift("Incomplete PubMed search. Only the successful query supplied records. See Search plan.");
+  const error = phase === "done" ? jobMessage(job) : state.message;
+  message("error", [error, ...warnings].filter(Boolean).join(" "));
+  $("retry").hidden = !(phase === "error" || (phase === "done" &&
+    (["failed", "timeout", "interrupted"].includes(outcome(job)) || view.partial)));
+}
+
 let previous;
 const research = new Research(state => {
   const { phase, job, cancelling } = state;
-  const changed = phase !== previous;
-  previous = phase;
+  const changed = phase !== previous?.phase;
+  // The worker publishes one snapshot after fetching, then repeats it while encoding.
+  const samePlan = !changed && job?.search_progress?.fetched_article_count ===
+    previous?.job?.search_progress?.fetched_article_count;
+  previous = state;
   const done = phase === "done";
   const running = phase === "running";
   const locked = research.locked;
@@ -152,14 +201,15 @@ const research = new Research(state => {
   const actions = { ready: "Search PubMed", preview: "Preparing plan…", submitting: "Starting search…",
     disconnected: "Reconnect", done: "Review search again" };
   button(actions[phase] || "Review search plan", ["preview", "submitting"].includes(phase));
-  const progress = { preview: "Preparing your plan locally", submitting: "Submitting search",
-    running: cancelling ? "Stopping the search and releasing resources" : stages[job?.stage] || "Running search" }[phase];
-  message("progress", progress || "");
-  const warnings = job?.result?.answer?.warnings?.map(w => w.message).filter(Boolean) || [];
-  const error = done ? jobMessage(job) : state.message;
-  message("error", [error, ...warnings].filter(Boolean).join(" "));
+  progressInfo(state, changed);
   if (changed && (running || done || ready || phase === "disconnected")) health();
-  if (!changed && running) return;
+  if (samePlan && running) {
+    const action = plan.querySelector(".mobile-action");
+    action.disabled = !!cancelling;
+    action.textContent = $("cancel").textContent;
+    return;
+  }
+  returnLink = null;
   $("announcement").textContent = "";
   $("count").hidden = true;
   if (phase === "idle") {
@@ -174,14 +224,16 @@ const research = new Research(state => {
     empty(sources, "No sources yet", "Review the question and search plan first.");
     select(plan);
   } else if (state.plan) {
+    const restoreAction = plan.querySelector(".mobile-action") === document.activeElement;
     showPlan(plan, state);
     if (ready || running || phase === "disconnected") {
       // On narrow layouts the form scrolls out of view above the reviewed plan.
       const action = el("button", running ? $("cancel").textContent : actions[phase], "primary mobile-action");
       action.type = "button";
-      action.disabled = !!cancelling;
+      action.disabled = running && !!cancelling;
       action.addEventListener("click", () => running ? research.cancel() : form.requestSubmit());
       plan.append(action);
+      if (restoreAction) action.focus({preventScroll: true});
     }
     if (!done) {
       if (ready) select(plan);
@@ -190,19 +242,20 @@ const research = new Research(state => {
     } else {
       const result = job.result || {};
       const all = records(result);
-      const targets = showSources(sources, result, all, labels);
-      showAnswer(answer, job, labels, targets, follow);
+      const refs = references(result, all);
+      const targets = showSources(sources, result, all, labels, refs);
+      showAnswer(answer, job, labels, refs, targets, follow);
       $("count").hidden = false;
-      $("count").textContent = result.articles?.length ?? all.length;
+      $("count").textContent = all.length;
       const view = outcome(job) === "sources" || (job.status === "failed" && all.length && !result.answer?.claims?.length)
         ? sources : answer;
-      select(view);
+      select(view, document.activeElement === document.body || $("workspace").contains(document.activeElement));
       $("announcement").textContent = view.querySelector("h2").textContent;
     }
   }
-  if (ready && !error) $("announcement").textContent = "Search plan ready. Review the PubMed queries.";
+  if (ready && !state.message) $("announcement").textContent = "Search plan ready. Review the PubMed queries.";
   if (ready && document.activeElement === document.body) $("tab-plan").focus({preventScroll:true});
-  if (changed && (ready || phase === "clarify" || phase === "error") && matchMedia("(max-width: 820px)").matches) {
+  if (changed && (ready || running || done || phase === "clarify" || phase === "error") && matchMedia("(max-width: 820px)").matches) {
     $("workspace").scrollIntoView({ block: "start" });
   }
 });
@@ -254,6 +307,7 @@ form.addEventListener("submit", event => {
   }
 });
 $("cancel").addEventListener("click", () => research.cancel());
+$("retry").addEventListener("click", () => form.requestSubmit());
 $("about").addEventListener("click", () => $("guide").showModal());
 window.addEventListener("focus", health);
 research.reset();

@@ -82,8 +82,13 @@
         <button role="tab" id="tab-answer" aria-selected="false" aria-controls="answer" tabindex="-1"><svg aria-hidden="true"><use href="#bubble"/></svg>Answer</button>
         <button role="tab" id="tab-sources" aria-selected="false" aria-controls="sources" tabindex="-1"><svg aria-hidden="true"><use href="#books"/></svg>Sources<span id="count" hidden></span></button>
       </div>
-      <div id="progress" role="status" hidden></div>
+      <div id="progress" hidden>
+        <span id="stage" role="status"></span>
+        <span id="elapsed" role="timer" aria-live="off"></span>
+      </div>
+      <div id="search-info" hidden></div>
       <div id="error" role="alert" hidden></div>
+      <button id="retry" type="button" hidden>Review plan to retry</button>
       <div id="announcement" class="sr" role="status"></div>
       <div id="plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0"></div>
       <div id="answer" role="tabpanel" aria-labelledby="tab-answer" tabindex="0" hidden></div>
@@ -101,7 +106,7 @@
     <h3>2. Search PubMed</h3>
     <p>When you choose Search PubMed, MedLens sends the displayed queries and requests article records by ID from PubMed. The article limit covers all queries combined. Choose 10 or 30 for a shorter search. Ranking runs locally. Sources only skips Qwen.</p>
     <h3>3. Inspect the evidence</h3>
-    <p>In answer mode, local Qwen selects passages and drafts a cited answer when possible. Check the sources for missing context. Automated checks can miss errors.</p>
+    <p>In answer mode, local Qwen selects passages and drafts a cited answer when possible. Open a numbered citation to check the exact quotation. Letters identify different results in the same paper. Use Back to answer or Escape to return. Automated checks can miss errors.</p>
     <p>Questions, records and model output are saved on this computer. Closing the tab leaves a running request active. Use Cancel search to stop it.</p>
   </dialog>
 </body>
