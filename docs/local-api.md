@@ -42,10 +42,31 @@ curl -sS http://127.0.0.1:8000/v1/requests/REQUEST_ID
 ```
 
 POST returns `202 Accepted`, `request_id` and a `Location`/`links.self` polling
-URL. Pending jobs have `result: null`; progress is in `status` and `stage`. Poll
+URL. Pending jobs have `result: null`. Use `status` and `stage` for progress. Poll
 until `succeeded`, `failed` or `interrupted`. Results include ranked `articles`,
 selected `evidence`, cited source findings, fresh-search metadata, query
 transformations, timings and the unchanged question.
+
+After PubMed retrieval, a running job can also include `search_progress`.
+Its `queries` follow the admitted `search_plan.queries` order. Each successful
+query reports its own match and return counts. A failed query has only a
+status. The number of distinct records can be smaller than the sum of
+returned counts when queries overlap.
+
+```json
+{
+  "fetched_article_count": 7,
+  "queries": [
+    {"status": "complete", "total_count": 81, "returned_count": 7},
+    {"status": "failed"}
+  ]
+}
+```
+
+Missing progress means the counts are unknown. Fast jobs may finish between
+polls. The final `result.search` replaces this snapshot when available.
+A stopped or timed-out request can retain counts without article records.
+Use only the final result for answer text, source identity and citations.
 
 | Endpoint | Behavior |
 | --- | --- |
