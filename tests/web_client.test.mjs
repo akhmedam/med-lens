@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Research, outcome } from "../src/medlens/web/client.mjs";
 import { jobMessage, records } from "../src/medlens/web/result.mjs";
+import { references, themes, validPMID, queryReport, searchView } from "../src/medlens/web/presentation.mjs";
 
 const question = "What are the top 5 habits for the fictional score?";
 const plan = { question, status: "ready", search_plan: { queries: [
@@ -156,5 +157,116 @@ test("execution failure takes precedence over answer status and keeps available 
     assert.equal(outcome(client.state.job),label);
     assert.match(jobMessage(client.state.job),pattern);
     assert.equal(records(client.state.job.result).length,2);
+  }
+});
+
+test("query progress preserves the local plan, uniqueness, failed queries and actual search date", () => {
+  const snapshot = { fetched_article_count: 7, queries: [
+    { status: "complete", total_count: 4810, returned_count: 7 }, { status: "failed" }
+  ] };
+  const pending = searchView({search_progress: snapshot}, plan);
+  assert.equal(pending.queries[0].term, "habits fictional score");
+  assert.equal(pending.searched, null);
+  assert.equal(pending.partial, true);
+  assert.equal(queryReport(pending.queries[0]), "7 of 4,810 matches returned · More matches available");
+  assert.match(queryReport(pending.queries[1]), /Failed/);
+  assert.equal(plan.search_plan.queries[0].status, undefined);
+  const completed = searchView({ result: {search: {
+    retrieved_finished_at: "2026-06-02T00:01:00+02:00", fetched_article_count: 9,
+    search_plan: {queries: [...snapshot.queries.slice(0, 1),
+      {status: "complete", returned_count: 3, total_count: 3}]}
+  }}}, plan);
+  assert.equal(completed.searched, "Jun 1, 2026");
+  assert.equal(completed.fetched, 9); // One PMID appeared in both queries.
+  assert.equal(completed.partial, false);
+  assert.equal(queryReport({status:"not_attempted"}), "This query did not run.");
+  assert.equal(queryReport({status:"failed", returned_count:0}).includes("0"), false);
+});
+
+test("unknown metadata, zero hits, no eligible papers and a timeout are separate states", () => {
+  const data = { status: "succeeded", result: {search:{retrieved_finished_at:"not a date"},
+    answer:{status:"insufficient_evidence"}} };
+  assert.equal(searchView(data).searched, null);
+  assert.equal(searchView(data).fetched, undefined);
+  assert.equal(queryReport({}), "");
+  assert.equal(outcome(data), "insufficient");
+  data.result.search.fetched_article_count = 0;
+  assert.equal(outcome(data), "empty");
+  assert.equal(outcome({...data,status:"failed",error:{code:"search_timeout"}}), "timeout");
+  assert.deepEqual(records({ articles:[{pmid:"8",title:null}], search:{sources:[{pmid:"8",title:"Stored title"}]} }),
+    [{pmid:"8",title:"Stored title"}]);
+  for (const id of ["", null, 2, ["3"], "0", "03", "1/other", "2?private"]) assert.equal(validPMID(id),false);
+  assert.equal(validPMID("42"), true);
+});
+
+test("group repeated themes without merging observations or inferring agreement", () => {
+  const groups = themes([{topic:"Walking", signal:"lower"}, {topic:"Other", signal:"uncertain"},
+    {topic:" WALKING ", signal:"null"}, {topic:"Other", signal:"reported"}]);
+  assert.deepEqual(groups.map(g => [g.topic, g.rows.length, g.varies]),
+    [["Walking",2,true],["Other",2,false]]);
+  for (const [signals, varies] of [[["higher","lower"],true],[["mixed"],true],[["null","null"],false]]) {
+    assert.equal(themes(signals.map(signal => ({topic:"T",signal})))[0].varies, varies);
+  }
+});
+
+function citedReport() {
+  const article = pmid => ({pmid, text_version_id:"version-" + pmid});
+  const passage = (id, role="result") => ({
+    quote_id:id, quote:"Same sentence.", citation_id:id.split(".")[0], section_index:1,
+    source_path:"AbstractText[2]", char_start:0, char_end:14, role
+  });
+  const studies = [
+    {...article("7"),passages:[passage("E1.Q1"),passage("E2.Q1","study_context")]},
+    {...article("8"),passages:[passage("E3.Q1"),passage("E4.Q1")]}
+  ];
+  const claims = studies.map(s => ({source_article_id:s.pmid,scope_quote_id:s.pmid==="7"?"E2.Q1":null,
+    citations:s.passages.map(p => ({...article(s.pmid),...p,matches:[{char_start:0,char_end:14}]}))}));
+  const answer = {verification:{citation_status:"exact"}, quote_identity_verified:true, claims, synthesis:{
+    status:"partial",summary:{text:"Two studies.",quote_ids:["E4.Q1","E1.Q1"]},
+    findings:[{topic:"Walking",signal:"null",quote_ids:["E1.Q1","E4.Q1"]},
+              {topic:"Reading",signal:"higher",quote_ids:["E3.Q1"]}]
+  }};
+  return {articles:[article("7"),article("8")], answer, study_evidence:{studies}};
+}
+
+test("reference labels follow first use across the summary and findings, excluding setup", () => {
+  const r = citedReport();
+  const refs = references(r, records(r));
+  assert.equal(refs.supported, true);
+  const resolve = row => row.quote_ids.map(key => refs.links.get(key).label);
+  assert.deepEqual(resolve(r.answer.synthesis.summary), ["[1a]","[2]"]);
+  assert.deepEqual(r.answer.synthesis.findings.map(resolve), [["[2]","[1a]"],["[1b]"]]);
+  assert.equal(refs.links.get("E4.Q1").pmid, "8");
+  assert.equal(refs.links.get("E2.Q1").scope, true);
+  r.answer.synthesis.summary = null;
+  assert.equal(references(r, records(r)).links.get("E1.Q1").label, "[1]");
+  delete r.answer.synthesis;
+  assert.equal(references(r, records(r)).links.get("E4.Q1").label, "[2b]");
+});
+
+test("identity errors and missing target fields cannot link a sentence by text alone", () => {
+  for (const change of [
+    r => { r.answer.claims[1].citations[1].pmid="7"; },
+    r => { r.answer.claims[1].citations[1].quote="Revised"; },
+    r => { r.study_evidence.studies[1].passages[1].char_start=1; },
+    r => { r.study_evidence.studies[1].text_version_id="different"; },
+    r => { r.study_evidence.studies[1].passages[1].source_path="Other"; },
+    r => { r.study_evidence.studies[1].passages.push(r.study_evidence.studies[0].passages[0]); },
+    r => { delete r.articles[1].text_version_id; },
+    r => { r.answer.verification.excluded=[{quote_id:"E4.Q1"}]; },
+    r => { r.answer.verification.citation_status="invalid"; }
+  ]) {
+    const result = citedReport();
+    change(result);
+    const refs = references(result, records(result));
+    assert.equal(refs.supported, false);
+    assert.equal(refs.links.size, 0);
+  }
+  for (const key of ["missing","E2.Q1"]) {
+    const result = citedReport();
+    result.answer.synthesis.summary.quote_ids = [key];
+    const refs = references(result, records(result));
+    assert.equal(refs.supported, false);
+    assert.equal(refs.links.get("E4.Q1").pmid, "8");
   }
 });

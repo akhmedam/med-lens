@@ -153,6 +153,7 @@ export function outcome(job) {
   if (job.status === "failed") return job.error?.code === "search_timeout" ? "timeout" : "failed";
   if (job.status !== "succeeded") return "pending";
   const answer = job.result?.answer;
+  if (answer?.reason === "empty-pubmed-result" || job.result?.search?.fetched_article_count === 0) return "empty";
   if (answer?.status === "not_requested") return "sources";
   if (answer?.status === "insufficient_evidence") return "insufficient";
   if (answer?.synthesis?.status === "partial") return "partial";
