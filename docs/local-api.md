@@ -75,6 +75,7 @@ Use only the final result for answer text, source identity and citations.
 | `POST /v1/plan` | `200` returns the [local question plan](question-planning.md) with a `search_plan`. Accepts `question` and optional `limit` and `pubmed_query`. No job or PubMed request. |
 | `POST /v1/requests` | `202` accepts one job with its `research_plan` and `search_plan`. `409 service_busy` rejects concurrent work without queueing. |
 | `GET /v1/requests/{request_id}` | `200` returns current/persisted job; `404` for an unknown or invalid ID. |
+| `GET /v1/requests/{request_id}/articles/{pmid}` | `200` returns a saved article. Unknown jobs and PMIDs return `404`. Unavailable or unverifiable data returns `409`. |
 | `POST /v1/requests/{request_id}/cancel` | Send `X-MedLens-Action: cancel`. Returns `202` when signalled, `409` when the request can no longer be cancelled, `404` for an unknown request. |
 | `GET /openapi.json` | Machine-readable request and response schemas. |
 
@@ -147,6 +148,32 @@ stopping or unavailable service rejects new work with `503`.
 Historical persisted jobs remain readable with their original request metadata,
 including earlier draft jobs. Their absent MVP policy remains unknown; read-only
 compatibility does not permit new draft requests or relabel old outputs.
+
+## Inspect a saved article
+
+After a job finishes, use a PMID from `result.search.sources` to read the
+primary abstract locally. This works whenever the terminal result retains
+a verified dataset, including sources-only and partial searches. Retrieval
+and generation never run on this route. The response has `Cache-Control: no-store`.
+
+```sh
+curl -sS http://127.0.0.1:8000/v1/requests/REQUEST_ID/articles/PMID
+```
+
+The service checks the dataset checksums, identity, snapshot and text
+version against the saved search. The response contains `pmid`,
+`text_version_id`, `title`, `doi`, `copyright` and ordered `sections`.
+An absent or ambiguous DOI is null. A missing primary abstract has no
+sections. Use the job's source record for publication metadata and exclusion
+reasons. This route also allows inspection of excluded articles.
+
+Each section has a zero-based `index`, optional `label`, XML `source_path`
+and original `text`. Citation offsets are half-open Unicode code point
+ranges in the parser's whitespace-normalized text. Verify the article,
+version, section index, path and exact quote, then map boundaries back
+to the original spacing. Searching for the first occurrence of the words
+can select the wrong passage. A missing or altered dataset, an older job
+without the required provenance or a pending job returns `409 article_unavailable`.
 
 ## Results and errors
 

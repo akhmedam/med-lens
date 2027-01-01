@@ -34,8 +34,8 @@ It does not test the installed models.
    records, results and private diagnostics locally.
 5. Follow the stage indicator. Use the arrow keys, Home and End within
    the tabs. **Answer** shows the available findings, limitations and
-   any reasons for withholding text. Select a citation to focus its
-   exact passage in **Sources**. Up to ten ranked articles come first.
+   any reasons for withholding text. Select a citation to inspect its
+   exact passage in the saved abstract. **Sources** lists up to ten ranked articles first.
    Expand the additional records section to inspect other retrieved papers.
    Opening a PubMed link visits the external record in a new tab.
 
@@ -59,12 +59,31 @@ scientific errors. An exact quotation may still be irrelevant to a question.
   For instance, [1a] and [1b] lead to different passages of article [1].
   Repeated citations point to the same excerpt. Press Enter or Space on a
   citation, then **Back to answer** or Escape to return to the exact button.
-  **Sources** keeps the original quotation IDs for comparison with exported
-  reports. Opening a PubMed record is a separate action.
+  The panel opens on the selected passage. **Article details** takes you to
+  the title, publication status, study design, DOI and study context when
+  available. **Quotation** returns to the highlight. Missing fields apply
+  to the selected passages and may appear elsewhere in the paper.
+- **Sources** keeps the original quotation IDs for comparison with exported
+  reports. **View abstract** opens a saved record without highlighting a
+  finding. This also works for additional records, searches without Qwen
+  and excluded papers. Check the exclusion reason before using a record.
 - **Limitations** explain missing information and withheld findings.
   A failed summary may leave only exact quotations. If the browser cannot
-  match a citation to the correct version and passage, it withholds
+  match a citation to a passage in the answer data, it withholds
   the generated text. Missing titles and dates are never inferred.
+
+## What the highlight means
+
+The **Generated** label identifies the model's prose. The highlight is the
+original wording of a quotation in the primary PubMed abstract saved during
+that search. The panel preserves the original section order and spacing.
+MedLens checks the saved version, section and character range before marking
+one occurrence. It leaves the text unmarked if the range cannot be verified.
+An exact match establishes the wording only.
+
+Opening this panel uses local files. A paper can have no primary abstract,
+or the saved dataset can be unavailable. The PubMed link opens the current
+external record, which may have changed since retrieval.
 
 ## When a search cannot finish
 
