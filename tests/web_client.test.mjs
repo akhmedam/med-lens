@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Research, outcome } from "../src/medlens/web/client.mjs";
 import { jobMessage, records } from "../src/medlens/web/result.mjs";
+import { locateQuote } from "../src/medlens/web/explorer.mjs";
 import { references, themes, validPMID, queryReport, searchView } from "../src/medlens/web/presentation.mjs";
 
 const question = "What are the top 5 habits for the fictional score?";
@@ -253,6 +254,7 @@ test("identity errors and missing target fields cannot link a sentence by text a
     r => { r.study_evidence.studies[1].passages[1].source_path="Other"; },
     r => { r.study_evidence.studies[1].passages.push(r.study_evidence.studies[0].passages[0]); },
     r => { delete r.articles[1].text_version_id; },
+    r => { r.articles[1].eligible_for_answer=false; },
     r => { r.answer.verification.excluded=[{quote_id:"E4.Q1"}]; },
     r => { r.answer.verification.citation_status="invalid"; }
   ]) {
@@ -268,5 +270,52 @@ test("identity errors and missing target fields cannot link a sentence by text a
     const refs = references(result, records(result));
     assert.equal(refs.supported, false);
     assert.equal(refs.links.get("E4.Q1").pmid, "8");
+  }
+});
+
+test("map normalized code points to the second occurrence with the original spacing intact", () => {
+  const study = {pmid:"7", text_version_id:"v1"};
+  const text = " \t🧪 e\u0301\nA β.\u00a0  A\t\nβ.  ";
+  const section = {index:0, source_path:"AbstractText[1]", text};
+  const article = {...study, sections:[section]};
+  const row = {section_index:0, source_path:section.source_path, char_start:10, char_end:14, quote:"A β."};
+  const result = locateQuote(article, study, row);
+  assert.equal(result.before, " \t🧪 e\u0301\nA β.\u00a0  ");
+  assert.equal(result.exact, "A\t\nβ.");
+  assert.equal(result.after, "  ");
+  assert.equal(result.before + result.exact + result.after, text);
+  assert.equal(locateQuote(article, study, {...row, char_start:0, char_end:4, quote:"🧪 e\u0301"}).exact, "🧪 e\u0301");
+  assert.equal(locateQuote(article, study, {...row, char_start:0, char_end:4, quote:"🧪 é"}), null);
+});
+
+test("a missing or invalid span never falls back to searching by wording", () => {
+  const study = citedReport().study_evidence.studies[0];
+  const row = study.passages[0];
+  const section = {index:1, source_path:row.source_path, text:row.quote};
+  const article = {...study, sections:[{...section, index:0, source_path:"AbstractText[1]"}, section]};
+  assert.equal(locateQuote(article, study, row).section, section);
+  for (const changes of [{char_start:-1}, {char_start:1}, {char_start:false}, {char_end:15},
+    {char_end:0}, {char_end:1.5}, {section_index:0}, {section_index:"1"}, {source_path:"other"},
+    {quote:"Same sentence!"}]) {
+    assert.equal(locateQuote(article, study, {...row,...changes}), null);
+  }
+  for (const changes of [{sections:[]}, {sections:[section]}, {sections:[null, {...section,index:0}]},
+    {pmid:"8"}, {text_version_id:"revised"}, {text_version_id:null}]) {
+    assert.equal(locateQuote({...article,...changes}, study, row), null);
+  }
+  assert.equal(locateQuote(article, study, undefined), null);
+});
+
+test("each citation of a multi-study sentence opens only the corresponding article", () => {
+  const result = citedReport();
+  const refs = references(result, records(result));
+  const studies = result.study_evidence.studies;
+  for (const key of result.answer.synthesis.summary.quote_ids) {
+    const study = studies.find(s => s.pmid === refs.links.get(key).pmid);
+    const row = study.passages.find(p => p.quote_id === key);
+    for (const source of result.articles) {
+      const article = {...source, sections:[null, {index:1, source_path:row.source_path, text:row.quote}]};
+      assert.equal(!!locateQuote(article, study, row), study.pmid === source.pmid);
+    }
   }
 });

@@ -143,9 +143,9 @@ dialog {
 }
 dialog::backdrop { background: #030609ba }
 dialog button { padding: 8px }
-dialog h3 { margin-top: 22px }
-dialog p, .sub { font-size: 15px; color: var(--muted); margin-top: 7px }
-dialog p:last-child { margin-top: 20px }
+#guide h3 { margin-top: 22px }
+#guide p, .sub { font-size: 15px; color: var(--muted); margin-top: 7px }
+#guide p:last-child { margin-top: 20px }
 .card, .notice, #error, #progress {
   padding: 20px 22px; background: #141a21; border: 1px solid var(--edge); border-radius: 14px
 }
@@ -164,7 +164,7 @@ code { display: block; color: #bdeede; white-space: pre-wrap; font: 15px/1.6 Con
 #search-info:not([hidden]) + #error { margin-top: 13px }
 #error { padding: 13px 17px; border-radius: 11px }
 #retry { align-self: flex-start; min-height: 42px; color: var(--accent); font-size: 14px; font-weight: 600 }
-#retry:hover, .passage-links button:hover { text-decoration: underline }
+#retry:hover, .open-abstract:hover { text-decoration: underline }
 #elapsed { margin-left: auto; font-size: 13px; color: #acd6cd; font-variant-numeric: tabular-nums }
 #progress {
   display: flex; align-items: center; gap: 12px; padding: 15px 18px;
@@ -179,16 +179,40 @@ blockquote { border-left: 2px solid #3c726a; padding-left: 15px; margin: 15px 0;
 .quote-id, .ref { font-size: 13px; color: #8cebd3; font-weight: 600 }
 .ref { margin-left: 5px; padding: 2px 7px; background: #18352f; vertical-align: 1px; min-height: 26px }
 .ref:hover { text-decoration: underline }
-.source a, .passage-links button { color: #86dfcc; font-size: 14px }
+.source a, .open-abstract { color: #86dfcc; font-size: 14px }
 .source a { text-decoration-color: #437267 }
 .source a:hover { text-decoration-color: currentColor }
-.source blockquote { scroll-margin-block: 6rem; padding: 10px 15px; border-radius: 0 8px 8px 0 }
-.source blockquote:focus, .source blockquote:focus-within {
-  border-color: var(--accent); background: #142a29; outline: 1px solid #347267
+.source blockquote { padding: 10px 15px }
+.open-abstract { min-height: 34px; font-weight: 550 }
+html:has(.explorer[open]) { overflow: hidden }
+.explorer {
+  margin: 0 0 0 auto; padding: 0; width: min(100%, 640px); max-width: 100%; max-height: 100%;
+  height: 100dvh; border: 0; border-left: 1px solid #354450; border-radius: 0; overflow: hidden;
+  --inset: clamp(18px, 4vw, 32px)
 }
-.passage-links { padding-top: 11px; font-weight: 500 }
-.passage-links a { margin-left: auto }
-.passage-links button { min-height: 32px }
+.explorer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
+.explorer::backdrop { background: #0306099c }
+.explorer-bar, .explorer-nav {
+  gap: 5px 10px; flex-wrap: wrap; padding: 10px var(--inset); background: #141d25; font-size: 14px
+}
+.explorer-bar { border-bottom: 1px solid var(--edge) }
+.explorer-bar .overline { text-transform: none; letter-spacing: .45px; font-size: 13px }
+.explorer-nav { border-top: 1px solid var(--edge); min-height: 60px }
+.explorer-nav a { margin-right: auto }
+.explorer button { padding: 8px 4px; min-height: 38px; font-weight: 550 }
+.article-body { overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 26px var(--inset) 38px }
+.article-body h2 { font-size: 20px; line-height: 1.4 }
+.article-body .meta, .article-body ul { margin-top: 8px; font-size: 14px }
+.article-body .notice { margin-top: 16px }
+.article-body h3 { margin-top: 22px; font-size: 15px; color: #cdd7e0 }
+.article-body blockquote { margin-top: 9px; font-size: 15px }
+.article-body .abstract-heading { padding-top: 22px; border-top: 1px solid var(--edge); font-size: 18px; color: var(--text) }
+.article-body h4 { margin: 21px 0 0; font-size: 13px; letter-spacing: 1px; color: var(--accent) }
+.section-text { margin-top: 9px; line-height: 1.78; white-space: pre-wrap }
+.section-text mark {
+  color: #fff3ce; background: #604820; border-radius: 3px; padding: 2px 0;
+  box-shadow: 0 0 0 2px #604820; outline: none
+}
 .result-heading .overline { color: #f0c991; margin-bottom: 5px }
 .summary-text { font-size: clamp(17px, 2.45cqw, 20px); line-height: 1.65; color: #ecf1f7 }
 .findings-header { flex-wrap: wrap; gap: 8px; margin: 8px 0 -6px }
@@ -265,7 +289,10 @@ li + li { margin-top: 6px }
   #stage { flex: 1 1 145px }
   #elapsed { font-size: 12px }
   .source blockquote { padding: 10px; margin-bottom: 0 }
-  .passage-links button, .passage-links a { font-size: 13px }
+  .explorer { border: 0 }
+  .explorer-bar, .explorer-nav { font-size: 13px; gap: 3px 6px; padding: 8px 14px }
+  .explorer-bar .overline { letter-spacing: .45px; font-size: 11px }
+  .explorer button { padding: 6px 1px }
   .limitations { padding: 14px 16px }
   .ref { min-height: 31px; min-width: 33px }
   :root { --gutter: 17px }

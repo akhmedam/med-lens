@@ -59,6 +59,26 @@ class WebTests(unittest.TestCase):
         self.addCleanup(self.runner.release.set)
         self.addCleanup(self.service.cancel_active)
 
+    def test_saved_article_is_local_scoped_and_never_exposes_storage_errors(self):
+        from test_article_context import saved_search
+        directory, _ = saved_search(self, self.root)
+        path = "/v1/requests/" + directory.name + "/articles/"
+        response = self.client.get(path + "1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.json()["doi"], "10.1234/Example")
+        self.assertEqual(self.client.get(path + "2").json()["sections"], [])
+        self.assertEqual(self.client.get(path + "3").status_code, 404)
+        self.assertEqual(self.client.get(path.replace(directory.name, "b" * 32) + "1").status_code, 404)
+        self.assertEqual(self.client.get(path + "1", headers={"Origin": "https://example.org"}).status_code, 403)
+        (directory / "run/dataset/manifest.json").write_bytes(b"PRIVATE")
+        response = self.client.get(path + "1")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "article_unavailable")
+        self.assertNotIn("PRIVATE", response.text)
+        self.assertNotIn(str(directory), response.text)
+        self.assertEqual(self.runner.calls, [])
+
     def test_only_packaged_assets_are_served_without_creating_a_job(self):
         response = self.client.get("/")
         self.assertIn('lang="en"', response.text)
@@ -71,6 +91,7 @@ class WebTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
         for asset, kind in [("app.css", "text/css"), ("mark.svg", "image/svg+xml"),
                             ("app.mjs", "text/javascript"), ("client.mjs", "text/javascript"),
+                            ("explorer.mjs", "text/javascript"),
                             ("result.mjs", "text/javascript"), ("presentation.mjs", "text/javascript")]:
             body = self.client.get("/assets/" + asset)
             self.assertEqual(body.status_code, 200)

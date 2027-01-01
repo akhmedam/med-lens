@@ -49,7 +49,8 @@ export function themes(findings) {
 
 function matches(c, row, study, source) {
   const span = c.matches?.[0];
-  return source && c.pmid === study.pmid && study.text_version_id === c.text_version_id &&
+  return source && source.eligible_for_answer !== false &&
+    c.pmid === study.pmid && study.text_version_id === c.text_version_id &&
     !!c.text_version_id && source.text_version_id === c.text_version_id &&
     !!c.quote && c.quote === row.quote && !!c.citation_id && c.citation_id === row.citation_id &&
     !!c.source_path && c.source_path === row.source_path && count(row.section_index) &&
