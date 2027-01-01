@@ -19,6 +19,7 @@ from threading import Event, RLock
 from uuid import uuid4
 
 from .api_contract import SearchRequest, public_report
+from .article_context import load_article
 from .question_plan import require_plan
 from .search_plan import plan_search
 from .mvp import policy_snapshot
@@ -329,6 +330,16 @@ class JobService:
             except (OSError, ValueError, TypeError, RecursionError):
                 raise UnknownRequest("Unknown request.") from None
             return deepcopy(payload)
+
+    def article(self, request_id, pmid):
+        job = self.get(request_id)
+        if job["status"] not in {"succeeded", "failed", "interrupted"}:
+            raise ValueError("The search is still running")
+        # Checksum validation and file reads must not hold the execution lock.
+        try:
+            return load_article(self._directory(request_id) / "run", job["result"]["search"], pmid)
+        except (KeyError, TypeError, AttributeError, RecursionError) as exc:
+            raise ValueError("Unavailable search data") from exc
 
     def observe_delivery(self, request_id, submitted_at=None, *, scope):
         """Record an observed output boundary; never infer arbitrary client receipt.
