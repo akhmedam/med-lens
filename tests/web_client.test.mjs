@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Research, outcome } from "../src/medlens/web/client.mjs";
 import { jobMessage, records } from "../src/medlens/web/result.mjs";
 import { locateQuote } from "../src/medlens/web/explorer.mjs";
-import { references, themes, validPMID, queryReport, searchView } from "../src/medlens/web/presentation.mjs";
+import { canInspect, references, themes, validPMID, queryReport, searchView } from "../src/medlens/web/presentation.mjs";
 
 const question = "What are the top 5 habits for the fictional score?";
 const plan = { question, status: "ready", search_plan: { queries: [
@@ -229,6 +229,21 @@ function citedReport() {
   }};
   return {articles:[article("7"),article("8")], answer, study_evidence:{studies}};
 }
+
+test("only final answer context can open an abstract, even with prepared sources-only passages", () => {
+  const result = citedReport();
+  result.generate = true;
+  result.selection = {selected_pmids:["7","8"],context_pmids:["7"],omitted_pmids:["8"]};
+  const job = {request:{generate:true},result};
+  const [included, omitted] = result.articles.map(a => ({...a,eligible_for_answer:true}));
+  assert.equal(canInspect(job, included), true);
+  assert.equal(canInspect(job, omitted), false);
+  assert.equal(canInspect(job, {...included, eligible_for_answer:false}), false);
+  assert.equal(canInspect({...job,request:{generate:false}}, included), false);
+  assert.equal(canInspect({...job,result:{...result,generate:false}}, included), false);
+  delete result.selection.context_pmids;
+  assert.equal(canInspect(job, included), false);
+});
 
 test("reference labels follow first use across the summary and findings, excluding setup", () => {
   const r = citedReport();

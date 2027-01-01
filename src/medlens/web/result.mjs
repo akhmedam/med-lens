@@ -1,5 +1,5 @@
 import { outcome } from "./client.mjs";
-import { count, number, validPMID, queryReport, searchView } from "./presentation.mjs";
+import { canInspect, count, number, validPMID, queryReport, searchView } from "./presentation.mjs";
 
 // Questions, model text, titles and quotes always enter the DOM as plain text.
 export function el(tag, text, cls) {
@@ -103,7 +103,8 @@ export function sourceWarnings(article, source, labels) {
   }
 }
 
-export function showSources(panel, result, sources, labels, refs, follow) {
+export function showSources(panel, job, sources, labels, refs, follow) {
+  const result = job.result || {};
   const studies = new Map((result.study_evidence?.studies || []).map(s => [s.pmid, s]));
   const excluded = new Map((result.answer?.verification?.excluded || []).map(row => [row.quote_id, row]));
   const targets = new Map();
@@ -116,17 +117,18 @@ export function showSources(panel, result, sources, labels, refs, follow) {
     " available. A retrieved record may not support the answer.", "sub"));
   for (const [index, source] of sources.entries()) {
     const article = sourceDetails(source, index, ranked, refs, labels);
+    if (index < ranked) panel.append(article);
+    else extra.append(article);
+    if (!canInspect(job, source)) continue;
     const study = studies.get(source.pmid);
     const setup = study?.passages.find(row => refs.links.get(row.quote_id)?.scope);
     const target = {source, study, setup};
-    if (validPMID(source.pmid) && source.text_version_id) {
-      const open = el("button", "View abstract →", "open-abstract");
-      open.type = "button";
-      open.setAttribute("aria-haspopup", "dialog");
-      open.setAttribute("aria-label", "View abstract · PMID " + source.pmid);
-      open.addEventListener("click", () => follow(target, open));
-      article.append(open);
-    }
+    const open = el("button", "View abstract →", "open-abstract");
+    open.type = "button";
+    open.setAttribute("aria-haspopup", "dialog");
+    open.setAttribute("aria-label", "View abstract · PMID " + source.pmid);
+    open.addEventListener("click", () => follow(target, open));
+    article.append(open);
     const details = el("details");
     const rows = study?.passages || [];
     if (rows.length) {
@@ -154,8 +156,6 @@ export function showSources(panel, result, sources, labels, refs, follow) {
       }
       if (details.childElementCount) article.append(details);
     }
-    if (index < ranked) panel.append(article);
-    else extra.append(article);
   }
   if (sources.length > ranked) panel.append(extra);
   return targets;

@@ -296,13 +296,13 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
              responses={404: {"description": "Unknown job or PMID"},
                         409: {"description": "Saved article unavailable"}})
     async def get_article(request_id: str, pmid: str, response: Response):
-        """Read one verified local record without fetching or re-running a search."""
+        """Read a verified abstract from the final context of an answer-mode job."""
         try:
             value = await run_in_threadpool(service.article, request_id, pmid)
         except UnknownRequest:
             return _error(404, "unknown_request", "Request not found.")
         except UnknownArticle:
-            return _error(404, "unknown_article", "Article not found in this search.")
+            return _error(404, "unknown_article", "Article not found in this answer context.")
         except (OSError, ValueError):
             return _error(409, "article_unavailable", "The saved article cannot be verified.")
         response.headers["Cache-Control"] = "no-store"

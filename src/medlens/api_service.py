@@ -19,7 +19,7 @@ from threading import Event, RLock
 from uuid import uuid4
 
 from .api_contract import SearchRequest, public_report
-from .article_context import load_article
+from .article_context import UnknownArticle, load_article
 from .question_plan import require_plan
 from .search_plan import plan_search
 from .mvp import policy_snapshot
@@ -337,7 +337,14 @@ class JobService:
             raise ValueError("The search is still running")
         # Checksum validation and file reads must not hold the execution lock.
         try:
-            return load_article(self._directory(request_id) / "run", job["result"]["search"], pmid)
+            # Sources-only runs also prepare a candidate context. Never use
+            # those IDs as permission to inspect a full abstract.
+            result = job["result"]
+            context = (result.get("selection") or {}).get("context_pmids")
+            if (job["request"].get("generate") is not True or result.get("generate") is not True
+                    or not isinstance(context, list) or pmid not in context):
+                raise UnknownArticle
+            return load_article(self._directory(request_id) / "run", result["search"], pmid)
         except (KeyError, TypeError, AttributeError, RecursionError) as exc:
             raise ValueError("Unavailable search data") from exc
 

@@ -221,7 +221,7 @@ const research = new Research(state => {
       const all = records(result);
       const refs = references(result, all);
       const follow = (target, trigger) => openArticle(job, target, trigger, labels);
-      const targets = showSources(sources, result, all, labels, refs, follow);
+      const targets = showSources(sources, job, all, labels, refs, follow);
       showAnswer(answer, job, labels, refs, targets, follow);
       $("count").hidden = false;
       $("count").textContent = all.length;

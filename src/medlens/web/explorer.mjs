@@ -1,5 +1,5 @@
 import { api } from "./client.mjs";
-import { count, validPMID } from "./presentation.mjs";
+import { canInspect, count } from "./presentation.mjs";
 import { el, sourceLink, sourceWarnings } from "./result.mjs";
 
 // The parser uses Python " ".join(raw.split()). Offsets count Unicode code
@@ -103,7 +103,7 @@ function action(label, run) {
 // selection, even when two buttons refer to the same quotation.
 export async function openArticle(job, target, trigger, labels) {
   const {source, row, label} = target;
-  if (!validPMID(source.pmid)) return;
+  if (!canInspect(job, source)) return;
   const dialog = el("dialog", null, "explorer");
   const bar = el("div", null, "row explorer-bar");
   const title = el("span", "Saved abstract", "overline");

@@ -63,10 +63,13 @@ scientific errors. An exact quotation may still be irrelevant to a question.
   the title, publication status, study design, DOI and study context when
   available. **Quotation** returns to the highlight. Missing fields apply
   to the selected passages and may appear elsewhere in the paper.
-- **Sources** keeps the original quotation IDs for comparison with exported
-  reports. **View abstract** opens a saved record without highlighting a
-  finding. This also works for additional records, searches without Qwen
-  and excluded papers. Check the exclusion reason before using a record.
+- **Sources** shows a record card and PubMed link for each retrieved article.
+  In **Answer + sources**, only papers in the final model context have
+  expandable passages and a **View abstract** button. This button opens
+  the abstract without highlighting a finding. The original quotation IDs
+  let you compare passages with exported reports. Other papers, including
+  papers left out for space, retain their cards and any exclusion warnings.
+  **Sources only** always shows cards and links without local abstracts.
 - **Limitations** explain missing information and withheld findings.
   A failed summary may leave only exact quotations. If the browser cannot
   match a citation to a passage in the answer data, it withholds

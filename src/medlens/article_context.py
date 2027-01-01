@@ -7,7 +7,7 @@ from .storage import is_link
 
 
 class UnknownArticle(LookupError):
-    """The PMID does not belong to this search."""
+    """The PMID is outside the inspectable model context."""
 
 
 def _doi(identifiers):
@@ -27,7 +27,7 @@ def load_article(run: Path, search: dict, pmid: str) -> dict:
     if not re.fullmatch(r"[1-9][0-9]*", pmid):
         raise UnknownArticle
     sources = [s for s in search["sources"] if s["pmid"] == pmid]
-    if not sources:
+    if not sources or sources[0].get("eligible_for_answer") is not True:
         raise UnknownArticle
     directory = run / "dataset"
     if (len(sources) != 1 or is_link(run) or is_link(directory)
