@@ -69,7 +69,9 @@ class ArticleTests(unittest.TestCase):
 
     def test_rejects_modified_bytes_or_linked_storage(self):
         path = self.run_dir / "dataset/articles.jsonl"
-        with patch("medlens.article_context.is_link", side_effect=lambda p: p == path):
+        # Windows can spell the same temp directory with a short name and
+        # the service's resolved long name. Simulate a link on this file only.
+        with patch("medlens.article_context.is_link", side_effect=path.samefile):
             with self.assertRaises(ValueError):
                 self.service.article(self.directory.name, "1")
         path.write_bytes(path.read_bytes() + b" ")

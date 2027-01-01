@@ -80,7 +80,7 @@ export function sourceLink(pmid) {
   return link;
 }
 
-function sourceDetails(source, index, ranked, refs) {
+function sourceDetails(source, index, ranked, refs, labels) {
   const article = el("article", null, "card source");
   const cite = refs.numbers.get(source.pmid);
   const top = el("div", null, "row");
@@ -90,15 +90,16 @@ function sourceDetails(source, index, ranked, refs) {
   article.append(top, el("h3", source.title || "Title unavailable"));
   const meta = [source.publication_date, ...(source.study_designs || [])].filter(Boolean);
   if (meta.length) article.append(el("p", meta.join(" · "), "meta"));
-  sourceWarnings(article, source);
+  sourceWarnings(article, source, labels);
   return article;
 }
 
-export function sourceWarnings(article, source) {
+export function sourceWarnings(article, source, labels) {
   if (source.eligible_for_answer === false || source.flags?.length) {
     const flags = [...new Set([...(source.exclusion_reasons || []), ...(source.flags || [])])];
-    article.append(el("p", (source.eligible_for_answer === false ? "Excluded from the answer. " : "") +
-      flags.map(human).join(", "), "notice"));
+    const messages = flags.map(key => labels.flags?.[key] || human(key));
+    if (source.eligible_for_answer === false) messages.unshift("Excluded from the answer");
+    article.append(el("p", messages.join(" · "), "notice"));
   }
 }
 
@@ -114,7 +115,7 @@ export function showSources(panel, result, sources, labels, refs, follow) {
   else panel.append(el("p", ranked + " ranked · " + sources.length +
     " available. A retrieved record may not support the answer.", "sub"));
   for (const [index, source] of sources.entries()) {
-    const article = sourceDetails(source, index, ranked, refs);
+    const article = sourceDetails(source, index, ranked, refs, labels);
     const study = studies.get(source.pmid);
     const setup = study?.passages.find(row => refs.links.get(row.quote_id)?.scope);
     const target = {source, study, setup};

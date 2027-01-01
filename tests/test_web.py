@@ -89,6 +89,9 @@ class WebTests(unittest.TestCase):
         self.assertTrue(set(re.findall(r' aria-controls="([^"]+)"', response.text)) <= set(ids))
         self.assertIn("connect-src 'self'", response.headers["content-security-policy"])
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
+        flags = self.client.get("/assets/labels.json").json()["flags"]
+        self.assertEqual(flags["retracted"], "Retracted publication")
+        self.assertEqual(flags["missing_abstract"], "No primary abstract")
         for asset, kind in [("app.css", "text/css"), ("mark.svg", "image/svg+xml"),
                             ("app.mjs", "text/javascript"), ("client.mjs", "text/javascript"),
                             ("explorer.mjs", "text/javascript"),

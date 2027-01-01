@@ -68,7 +68,7 @@ function render(panel, article, target, answer, labels) {
   panel.replaceChildren(el("h2", article.title || "Title unavailable"),
     el("p", [status, source.publication_date, ...(source.study_designs || [])].filter(Boolean).join(" · "), "meta"));
   if (article.doi) panel.append(el("p", "DOI " + article.doi, "meta"));
-  sourceWarnings(panel, source);
+  sourceWarnings(panel, source, labels);
   studyNotes(panel, article, target, answer, labels);
   if (row && !match) {
     panel.append(el("p", "The citation could not be verified in this abstract. No text is highlighted.", "notice"));
@@ -147,6 +147,6 @@ export async function openArticle(job, target, trigger, labels) {
       "Use the PubMed link to check the current record.", "notice");
     message.setAttribute("role", "alert");
     panel.replaceChildren(el("h2", source.title || "Title unavailable"), message);
-    sourceWarnings(panel, source);
+    sourceWarnings(panel, source, labels);
   }
 }
