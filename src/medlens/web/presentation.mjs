@@ -3,6 +3,13 @@ export const count = n => Number.isSafeInteger(n) && n >= 0;
 export const number = n => n.toLocaleString("en-US");
 export const validPMID = value => typeof value === "string" && /^[1-9][0-9]*$/.test(value);
 
+export function canInspect(job, source) {
+  const context = job.result?.selection?.context_pmids;
+  return job.request?.generate === true && job.result?.generate === true &&
+    Array.isArray(context) && validPMID(source.pmid) && context.includes(source.pmid) &&
+    source.eligible_for_answer === true && !!source.text_version_id;
+}
+
 export function searchView(job, plan) {
   const search = job?.result?.search;
   const snapshot = job?.search_progress;
@@ -49,7 +56,8 @@ export function themes(findings) {
 
 function matches(c, row, study, source) {
   const span = c.matches?.[0];
-  return source && c.pmid === study.pmid && study.text_version_id === c.text_version_id &&
+  return source && source.eligible_for_answer !== false &&
+    c.pmid === study.pmid && study.text_version_id === c.text_version_id &&
     !!c.text_version_id && source.text_version_id === c.text_version_id &&
     !!c.quote && c.quote === row.quote && !!c.citation_id && c.citation_id === row.citation_id &&
     !!c.source_path && c.source_path === row.source_path && count(row.section_index) &&

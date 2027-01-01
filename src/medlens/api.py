@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 
 from .api_contract import SearchRequest
 from .api_service import JobService, ServiceBusy, ServiceUnavailable, UnknownRequest
+from .article_context import UnknownArticle
 from .request_deadline import REQUEST_TIMEOUT_SECONDS, REQUEST_DELIVERY_RESERVE_SECONDS
 from .pubmed_query import MAX_OVERRIDE_CHARS, MAX_QUESTION_CHARS
 from .question_plan import QuestionScopeError
@@ -290,6 +291,22 @@ def create_app(service=None, *, root=None, storage_root=None, cache_root=None,
             return _error(409, "not_cancellable", "This request can no longer be cancelled.")
         return JSONResponse({"request_id": request_id, "cancellation_requested": True},
                             status_code=202, headers={"Cache-Control": "no-store"})
+
+    @app.get("/v1/requests/{request_id}/articles/{pmid}", response_model=dict,
+             responses={404: {"description": "Unknown job or PMID"},
+                        409: {"description": "Saved article unavailable"}})
+    async def get_article(request_id: str, pmid: str, response: Response):
+        """Read a verified abstract from the final context of an answer-mode job."""
+        try:
+            value = await run_in_threadpool(service.article, request_id, pmid)
+        except UnknownRequest:
+            return _error(404, "unknown_request", "Request not found.")
+        except UnknownArticle:
+            return _error(404, "unknown_article", "Article not found in this answer context.")
+        except (OSError, ValueError):
+            return _error(409, "article_unavailable", "The saved article cannot be verified.")
+        response.headers["Cache-Control"] = "no-store"
+        return value
 
     @app.get("/v1/requests/{request_id}", response_model=JobResponse)
     async def get_request(request_id: str, response: Response, request: Request):

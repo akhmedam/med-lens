@@ -1,5 +1,5 @@
 import { outcome } from "./client.mjs";
-import { count, number, validPMID, queryReport, searchView } from "./presentation.mjs";
+import { canInspect, count, number, validPMID, queryReport, searchView } from "./presentation.mjs";
 
 // Questions, model text, titles and quotes always enter the DOM as plain text.
 export function el(tag, text, cls) {
@@ -72,7 +72,7 @@ export function records(result) {
   return [...ordered.values()];
 }
 
-function sourceLink(pmid) {
+export function sourceLink(pmid) {
   const link = el("a", "PubMed · " + pmid + " ↗");
   link.href = "https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/";
   link.target = "_blank";
@@ -80,7 +80,7 @@ function sourceLink(pmid) {
   return link;
 }
 
-function sourceDetails(source, index, ranked, refs) {
+function sourceDetails(source, index, ranked, refs, labels) {
   const article = el("article", null, "card source");
   const cite = refs.numbers.get(source.pmid);
   const top = el("div", null, "row");
@@ -90,16 +90,22 @@ function sourceDetails(source, index, ranked, refs) {
   article.append(top, el("h3", source.title || "Title unavailable"));
   const meta = [source.publication_date, ...(source.study_designs || [])].filter(Boolean);
   if (meta.length) article.append(el("p", meta.join(" · "), "meta"));
-  if (source.eligible_for_answer === false || source.flags?.length) {
-    const flags = [...new Set([...(source.exclusion_reasons || []), ...(source.flags || [])])];
-    article.append(el("p", (source.eligible_for_answer === false ? "Excluded from the answer. " : "") +
-      flags.map(human).join(", "), "notice"));
-  }
+  sourceWarnings(article, source, labels);
   return article;
 }
 
-export function showSources(panel, result, sources, labels, refs) {
-  const passages = new Map((result.study_evidence?.studies || []).map(s => [s.pmid, s.passages]));
+export function sourceWarnings(article, source, labels) {
+  if (source.eligible_for_answer === false || source.flags?.length) {
+    const flags = [...new Set([...(source.exclusion_reasons || []), ...(source.flags || [])])];
+    const messages = flags.map(key => labels.flags?.[key] || human(key));
+    if (source.eligible_for_answer === false) messages.unshift("Excluded from the answer");
+    article.append(el("p", messages.join(" · "), "notice"));
+  }
+}
+
+export function showSources(panel, job, sources, labels, refs, follow) {
+  const result = job.result || {};
+  const studies = new Map((result.study_evidence?.studies || []).map(s => [s.pmid, s]));
   const excluded = new Map((result.answer?.verification?.excluded || []).map(row => [row.quote_id, row]));
   const targets = new Map();
   panel.replaceChildren(heading("Source records", "PubMed"));
@@ -110,9 +116,21 @@ export function showSources(panel, result, sources, labels, refs) {
   else panel.append(el("p", ranked + " ranked · " + sources.length +
     " available. A retrieved record may not support the answer.", "sub"));
   for (const [index, source] of sources.entries()) {
-    const article = sourceDetails(source, index, ranked, refs);
+    const article = sourceDetails(source, index, ranked, refs, labels);
+    if (index < ranked) panel.append(article);
+    else extra.append(article);
+    if (!canInspect(job, source)) continue;
+    const study = studies.get(source.pmid);
+    const setup = study?.passages.find(row => refs.links.get(row.quote_id)?.scope);
+    const target = {source, study, setup};
+    const open = el("button", "View abstract →", "open-abstract");
+    open.type = "button";
+    open.setAttribute("aria-haspopup", "dialog");
+    open.setAttribute("aria-label", "View abstract · PMID " + source.pmid);
+    open.addEventListener("click", () => follow(target, open));
+    article.append(open);
     const details = el("details");
-    const rows = passages.get(source.pmid) || [];
+    const rows = study?.passages || [];
     if (rows.length) {
       details.append(el("summary", "Study passages (" + rows.length + ")"));
       for (const row of rows) {
@@ -124,15 +142,7 @@ export function showSources(panel, result, sources, labels, refs) {
         const withheld = excluded.get(row.quote_id);
         if (withheld) card.append(el("p", "Excluded from answer. " + reason(withheld, labels), "meta"));
         if (ref && ref.pmid === source.pmid) {
-          card.tabIndex = -1;
-          card.setAttribute("aria-label", label + " · PMID " + source.pmid);
-          const nav = el("div", null, "row passage-links");
-          const back = el("button", "← Back to answer");
-          back.type = "button";
-          back.hidden = true;
-          nav.append(back, sourceLink(source.pmid));
-          card.append(nav);
-          targets.set(row.quote_id, {card, details, back});
+          targets.set(row.quote_id, {...target, row, label});
         }
         details.append(card);
       }
@@ -146,8 +156,6 @@ export function showSources(panel, result, sources, labels, refs) {
       }
       if (details.childElementCount) article.append(details);
     }
-    if (index < ranked) panel.append(article);
-    else extra.append(article);
   }
   if (sources.length > ranked) panel.append(extra);
   return targets;
@@ -176,6 +184,7 @@ function citation(key, refs, targets, follow) {
   const label = item.scope ? "Study context" : item.label;
   const ref = el("button", label, "ref");
   ref.type = "button";
+  ref.setAttribute("aria-haspopup", "dialog");
   ref.title = "View quotation " + key + " · PMID " + item.pmid;
   ref.setAttribute("aria-label", "View quotation " + label + " · PMID " + item.pmid);
   ref.addEventListener("click", () => follow(targets.get(key), ref));
@@ -227,7 +236,7 @@ export function showAnswer(panel, job, labels, refs, targets, follow) {
     (!refs.supported || [...refs.links.keys()].some(key => !targets.has(key))));
   const prose = kind === "partial" && !broken;
   const header = heading(broken && kind === "partial" ? "Summary unavailable" :
-    prose && !packet.summary ? "Research findings" : title[kind], prose ? "Partial answer" : "Research result");
+    prose && !packet.summary ? "Research findings" : title[kind], prose ? "Generated · Partial answer" : "Research result");
   if (prose) header.className = "result-heading";
   panel.replaceChildren(header);
   if (kind === "sources") panel.append(el("p", "This search skipped Qwen. Open Sources to inspect the records."));

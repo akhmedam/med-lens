@@ -1,6 +1,7 @@
 import { Research, api, outcome } from "./client.mjs";
 import { count, number, searchView, references } from "./presentation.mjs";
 import { el, showPlan, showSources, showAnswer, records, jobMessage } from "./result.mjs";
+import { openArticle } from "./explorer.mjs";
 
 const $ = id => document.getElementById(id);
 const question = $("question");
@@ -41,29 +42,6 @@ tabs.forEach((tab, i) => {
     event.preventDefault();
     select(panels[next], true);
   });
-});
-
-let returnLink;
-function follow({ details, card, back }, trigger) {
-  if (returnLink) returnLink.hidden = true;
-  returnLink = back;
-  back.hidden = false;
-  back.onclick = () => {
-    select(answer);
-    trigger.focus({ preventScroll: true });
-    trigger.scrollIntoView({ block: "center" });
-    back.hidden = true;
-    returnLink = null;
-  };
-  select(sources);
-  const group = details.parentElement.closest("details");
-  if (group) group.open = true;
-  details.open = true;
-  card.focus({ preventScroll: true });
-  card.scrollIntoView({ block: "center" });
-}
-sources.addEventListener("keydown", event => {
-  if (event.key === "Escape" && returnLink) returnLink.click();
 });
 
 // A local vector illustration. Render the far strand first at each crossing.
@@ -209,7 +187,6 @@ const research = new Research(state => {
     action.textContent = $("cancel").textContent;
     return;
   }
-  returnLink = null;
   $("announcement").textContent = "";
   $("count").hidden = true;
   if (phase === "idle") {
@@ -243,7 +220,8 @@ const research = new Research(state => {
       const result = job.result || {};
       const all = records(result);
       const refs = references(result, all);
-      const targets = showSources(sources, result, all, labels, refs);
+      const follow = (target, trigger) => openArticle(job, target, trigger, labels);
+      const targets = showSources(sources, job, all, labels, refs, follow);
       showAnswer(answer, job, labels, refs, targets, follow);
       $("count").hidden = false;
       $("count").textContent = all.length;
