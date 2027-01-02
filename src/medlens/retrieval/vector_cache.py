@@ -106,6 +106,29 @@ def seed_index(cache, index):
         'max_existing_vector_abs_difference':delta,'skipped':None}
 
 
+def _batch_order(missing, unique, encoder):
+    """Reduce right padding on CPU without changing the order of the stored windows."""
+    size = encoder.get("batch_size")
+    if (encoder.get("device") != "cpu" or type(size) is not int
+            or size < 2 or len(missing) <= size):
+        return missing
+
+    def length(key):
+        return len(unique[key])
+
+    def positions(keys):
+        total = 0
+        for start in range(0, len(keys), size):
+            batch = keys[start:start + size]
+            total += len(batch) * max(map(length, batch))
+        return total
+
+    # The last batch can be short. Try placing either end of the length
+    # distribution there, retaining source order if it already costs as little.
+    return min(missing, sorted(missing, key=length), sorted(missing, key=length, reverse=True),
+               key=positions)
+
+
 def build_cached_embeddings(windows_dir, cache, encoder_factory, output):
     output = Path(output)
     if output.exists(): raise FileExistsError(output)
@@ -126,6 +149,7 @@ def build_cached_embeddings(windows_dir, cache, encoder_factory, output):
         measurements['model_constructor_seconds'] = perf_counter()-tick
         if encoder.info != cache.policy['encoder'] or encoder.tokenizer_info != cache.policy['tokenizer']:
             raise CacheError('Actual encoder differs from the declared cache policy')
+        missing = _batch_order(missing, unique, encoder.info)
         vectors,timings = encoder.encode([unique[key] for key in missing]);validate_vectors(vectors,len(missing))
         measurements.update(timings)
         tick = perf_counter()

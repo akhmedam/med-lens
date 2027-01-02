@@ -1,14 +1,15 @@
 """Cache identity, immutable publication and corruption are checked independently."""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
-from medlens.retrieval.vector_cache import VectorCache,CacheError
+from medlens.retrieval.vector_cache import VectorCache, CacheError, _batch_order, build_cached_embeddings
 from medlens import storage
 from storage_helpers import directory_link
 
@@ -25,6 +26,40 @@ class VectorCacheTests(unittest.TestCase):
             self.assertIsNone(VectorCache(self.root/'cache',policy,tokenizer).get(self.ids))
         self.assertIsNone(self.cache.get([101,2000,102]))
         np.testing.assert_array_equal(self.cache.get(self.ids),self.vector)
+
+    def test_cpu_groups_only_misses_and_restores_duplicate_window_order(self):
+        policy = {"device": "cpu", "batch_size": 2}
+        cache = VectorCache(self.root / "vectors", policy, {})
+        ids = [[101] + [i] * size + [102] for i, size in enumerate([8, 2, 6, 3, 5], 1)]
+        windows = [*ids, ids[1]]
+        rows = [dict(input_ids=seq, window_id=str(i), pmid="1", text_version_id="v1")
+                for i, seq in enumerate(windows)]
+        manifest = {"tokenizer": {}, "artifact_id": "test"}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+
+        def encode(sequences):
+            return np.stack([np.roll(self.vector, seq[1]) for seq in sequences]), {}
+
+        cache.put(ids[4], encode([ids[4]])[0][0])
+        encoder = Mock(info=policy, tokenizer_info={})
+        encoder.encode.side_effect = encode
+        with patch("medlens.retrieval.vector_cache.load_windows", return_value=(manifest, rows)):
+            cold = build_cached_embeddings(self.root, cache, lambda: encoder, self.root / "cold")
+            warm = build_cached_embeddings(self.root, cache, None, self.root / "warm")
+        encoder.encode.assert_called_once_with([ids[1], ids[3], ids[2], ids[0]])
+        self.assertEqual(cold["measurements"]["encoded_inputs"], 4)
+        self.assertEqual(warm["measurements"]["cache_hit_inputs"], 5)
+        self.assertEqual(cold["vectors_sha256"], warm["vectors_sha256"])
+        np.testing.assert_array_equal(np.load(self.root / "cold/vectors.npy"), encode(windows)[0])
+
+    def test_partial_batch_minimizes_padding_and_preserves_ties_and_mps(self):
+        unique = {n: [0] * n for n in (10, 11, 100)}
+        cpu = {"device": "cpu", "batch_size": 2}
+        self.assertEqual(_batch_order([11, 100, 10], unique, cpu), [10, 11, 100])
+        self.assertEqual(_batch_order([11, 10, 100], unique, cpu), [11, 10, 100])
+        self.assertEqual(_batch_order([11, 100, 10], unique, {**cpu, "device": "mps"}), [11, 100, 10])
+        self.assertEqual(_batch_order([100, 10], unique, cpu), [100, 10])
+        self.assertEqual(_batch_order([], unique, cpu), [])
 
     def test_corruption_is_not_silently_recomputed_or_overwritten(self):
         self.cache.put(self.ids,self.vector);key=self.cache.key(self.ids);path=self.root/'cache'/key[:2]/(key+'.bin')
