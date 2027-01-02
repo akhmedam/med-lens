@@ -1,5 +1,8 @@
 # Windows installation and live validation
 
+For the later two-stage application and the Windows startup blocker, see
+[Windows research performance](windows-performance.md).
+
 [Issue #50](https://github.com/akhmedam/med-lens/issues/50) establishes a
 development baseline for local source selection. The checks used public
 research inputs on one machine. They measure delivery, cleanup and exact

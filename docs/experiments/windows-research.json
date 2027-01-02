@@ -1,0 +1,82 @@
+{
+  "platform": {
+    "windows_build": 26300,
+    "cpu": "AMD Ryzen AI Z2 Extreme",
+    "cores": 8,
+    "logical_cpus": 16,
+    "ram_bytes": 16770772992,
+    "gpu": "AMD Radeon 890M",
+    "driver": "32.0.32029.2010",
+    "smart_app_control": "On",
+    "cpu_threads": 4
+  },
+  "date": "2027-01-02",
+  "baseline": "e8876521880ac745a5b81ca3c2cca0559b6cf1ab",
+  "questions": {
+    "focused": "Does exercise improve sleep quality in adults?",
+    "overview": "What lifestyle habits can improve symptoms of depression?"
+  },
+  "bge_revision": "a5beb1e3e68b9ab74eb54cfd186867f64f240e1a",
+  "qwen_configured": {
+    "model_id": "ggml-org/Qwen3.5-4B-GGUF",
+    "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+    "quantization": "Q4_K_M",
+    "build": "b13467-ef5421c58",
+    "context_tokens": 8192
+  },
+  "limits_seconds": {
+    "work": 175,
+    "cleanup": 3,
+    "delivery": 2,
+    "end_to_end": 180,
+    "historical": 60
+  },
+  "scope": "One CLI request per row. Live PubMed. Generation time is null on failed startup or search only. RSS is sampled over the process tree. Checks cover versioned text and offsets only.",
+  "historical_vulkan": {
+    "date": "2026-12-30",
+    "question": "Does exercise improve sleep quality in adults?",
+    "articles": 10,
+    "loaded_layers": 33,
+    "call_seconds": [
+      11.421,
+      12.203
+    ],
+    "answer_stage_seconds": 29.472,
+    "fresh_generation_today": false
+  },
+  "windows_code_integrity": {
+    "event_id": 3077,
+    "component": "llama-server.exe",
+    "vulkan": 10,
+    "cpu": 5
+  },
+  "runs": [
+    {"version": "before", "case": "focused", "limit": 10, "backend": "cpu", "cache": "cold", "queries": 1, "articles": 10, "eligible": 10, "encoded": 47, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.051, "passage_seconds": 17.97, "retrieval_seconds": 0.889, "generation_seconds": null, "terminal_seconds": 30.344, "delivery_seconds": 30.391, "process_seconds": 30.578, "tree_peak_mib": 1280.3, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "before", "case": "focused", "limit": 10, "backend": "vulkan", "cache": "cold", "queries": 1, "articles": 10, "eligible": 10, "encoded": 47, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 1.652, "passage_seconds": 18.207, "retrieval_seconds": 1.053, "generation_seconds": null, "terminal_seconds": 30.375, "delivery_seconds": 30.438, "process_seconds": 30.703, "tree_peak_mib": 1276.8, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "before", "case": "focused", "limit": 100, "backend": "vulkan", "cache": "cold", "queries": 1, "articles": 100, "eligible": 99, "encoded": 368, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.01, "passage_seconds": 133.681, "retrieval_seconds": 1.008, "generation_seconds": null, "terminal_seconds": 154.516, "delivery_seconds": 154.594, "process_seconds": 154.813, "tree_peak_mib": 1404.1, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": false, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "before", "case": "focused", "limit": 100, "backend": "vulkan", "cache": "warm", "queries": 1, "articles": 100, "eligible": 99, "encoded": 0, "cache_hits": 368, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.941, "passage_seconds": 0.167, "retrieval_seconds": 1.311, "generation_seconds": null, "terminal_seconds": 14.5, "delivery_seconds": 14.578, "process_seconds": 14.781, "tree_peak_mib": 942.9, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "before", "case": "overview", "limit": 10, "backend": "vulkan", "cache": "cold", "queries": 2, "articles": 10, "eligible": 10, "encoded": 39, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.583, "passage_seconds": 12.006, "retrieval_seconds": 0.925, "generation_seconds": null, "terminal_seconds": 25.218, "delivery_seconds": 25.359, "process_seconds": 25.5, "tree_peak_mib": 1139.8, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 100, "backend": "vulkan", "cache": "cold", "queries": 1, "articles": 100, "eligible": 99, "encoded": 368, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.064, "passage_seconds": 51.111, "retrieval_seconds": 1.002, "generation_seconds": null, "terminal_seconds": 64.312, "delivery_seconds": 64.515, "process_seconds": 64.704, "tree_peak_mib": 1364.7, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": false, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 100, "backend": "vulkan", "cache": "warm", "queries": 1, "articles": 100, "eligible": 99, "encoded": 0, "cache_hits": 368, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.144, "passage_seconds": 0.156, "retrieval_seconds": 1.167, "generation_seconds": null, "terminal_seconds": 13.563, "delivery_seconds": 13.813, "process_seconds": 13.953, "tree_peak_mib": 958.0, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 10, "backend": "cpu", "cache": "cold", "queries": 1, "articles": 10, "eligible": 10, "encoded": 47, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.012, "passage_seconds": 9.973, "retrieval_seconds": 0.941, "generation_seconds": null, "terminal_seconds": 21.344, "delivery_seconds": 21.344, "process_seconds": 21.594, "tree_peak_mib": 1290.1, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 10, "backend": "cpu", "cache": "warm", "queries": 1, "articles": 10, "eligible": 10, "encoded": 0, "cache_hits": 47, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 1.991, "passage_seconds": 0.025, "retrieval_seconds": 1.118, "generation_seconds": null, "terminal_seconds": 11.75, "delivery_seconds": 11.812, "process_seconds": 12.016, "tree_peak_mib": 947.6, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 10, "backend": "vulkan", "cache": "cold", "queries": 1, "articles": 10, "eligible": 10, "encoded": 47, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.095, "passage_seconds": 9.445, "retrieval_seconds": 0.928, "generation_seconds": null, "terminal_seconds": 20.875, "delivery_seconds": 21.109, "process_seconds": 21.25, "tree_peak_mib": 1289.6, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 10, "backend": "vulkan", "cache": "warm", "queries": 1, "articles": 10, "eligible": 10, "encoded": 0, "cache_hits": 47, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.28, "passage_seconds": 0.025, "retrieval_seconds": 1.165, "generation_seconds": null, "terminal_seconds": 12.063, "delivery_seconds": 12.313, "process_seconds": 12.703, "tree_peak_mib": 925.5, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 17, "verified_quotations": 0},
+    {"version": "after", "case": "overview", "limit": 10, "backend": "cpu", "cache": "cold", "queries": 2, "articles": 10, "eligible": 10, "encoded": 39, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.116, "passage_seconds": 8.305, "retrieval_seconds": 0.989, "generation_seconds": null, "terminal_seconds": 20.844, "delivery_seconds": 20.844, "process_seconds": 21.031, "tree_peak_mib": 1108.3, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "overview", "limit": 10, "backend": "cpu", "cache": "warm", "queries": 2, "articles": 10, "eligible": 10, "encoded": 0, "cache_hits": 39, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.895, "passage_seconds": 0.067, "retrieval_seconds": 1.551, "generation_seconds": null, "terminal_seconds": 14.563, "delivery_seconds": 14.829, "process_seconds": 14.969, "tree_peak_mib": 948.1, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "overview", "limit": 10, "backend": "vulkan", "cache": "cold", "queries": 2, "articles": 10, "eligible": 10, "encoded": 39, "cache_hits": 0, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 2.831, "passage_seconds": 8.774, "retrieval_seconds": 0.985, "generation_seconds": null, "terminal_seconds": 21.36, "delivery_seconds": 21.594, "process_seconds": 21.781, "tree_peak_mib": 1118.2, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "overview", "limit": 10, "backend": "vulkan", "cache": "warm", "queries": 2, "articles": 10, "eligible": 10, "encoded": 0, "cache_hits": 39, "status": "failed", "error": "local_inference_failed", "pubmed_seconds": 3.409, "passage_seconds": 0.022, "retrieval_seconds": 1.246, "generation_seconds": null, "terminal_seconds": 14.391, "delivery_seconds": 14.579, "process_seconds": 14.75, "tree_peak_mib": 947.5, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 100, "backend": "search", "cache": "cold", "queries": 1, "articles": 100, "eligible": 99, "encoded": 368, "cache_hits": 0, "status": "succeeded", "error": null, "pubmed_seconds": 2.803, "passage_seconds": 61.214, "retrieval_seconds": 1.215, "generation_seconds": null, "terminal_seconds": 71.969, "delivery_seconds": 72.047, "process_seconds": 72.234, "tree_peak_mib": 1366.1, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": false, "within_180": true, "verified_passages": 15, "verified_quotations": 0},
+    {"version": "after", "case": "focused", "limit": 100, "backend": "search", "cache": "warm", "queries": 1, "articles": 100, "eligible": 99, "encoded": 0, "cache_hits": 368, "status": "succeeded", "error": null, "pubmed_seconds": 2.662, "passage_seconds": 0.153, "retrieval_seconds": 1.181, "generation_seconds": null, "terminal_seconds": 10.157, "delivery_seconds": 10.313, "process_seconds": 10.515, "tree_peak_mib": 781.7, "timeout": false, "cleanup_confirmed": true, "forced": false, "within_60": true, "within_180": true, "verified_passages": 15, "verified_quotations": 0}
+  ],
+  "comparisons": [
+    {"case": "focused", "limit": 10, "requests": 6, "windows": 47, "tokens": 5364, "positions_before": 16383, "positions_after": 9023, "max_vector_delta": 1.4528632164001465e-07, "identical": {"sources": "501a7bb7c90cfefb83e6a22c03b295dca50a09009a96f5336c2a510d85a138a9", "ranked": "4229b68cb06a30e1ce914dccb8b376fc7361ecaa5f83ba52799a03206d0dc2f4", "context": "081736d78ed623131350ce8b71d8173f43e77eca8cf452e8b6c3469b9d88e137", "passages": "fa3c5ad80d69df2e57f261583f3e6a02fa7d84fd12aea3ac71b300a10e7a94aa"}},
+    {"case": "focused", "limit": 100, "requests": 4, "windows": 368, "tokens": 50146, "positions_before": 137760, "positions_after": 53264, "max_vector_delta": 1.8719583749771118e-07, "identical": {"sources": "bda8d0e16ec0ea7a2f17649a24e73984a1b3708029432b47b238023c91d2cac0", "ranked": "85367426dc6ffddde87ff5ccacd0ce6e67ce62600f745ba2b78b1876539d614b", "context": "974344831de6d4571a1de1ee1d4002c862a07ea575f6e93ebe2f2eb18f2b029d", "passages": "81fc8503865c58a81f8c90c436c58d51280f1b54e58701fa29deeb054163585f"}},
+    {"case": "overview", "limit": 10, "requests": 5, "windows": 39, "tokens": 5309, "positions_before": 11553, "positions_after": 7697, "max_vector_delta": 2.086162567138672e-07, "identical": {"sources": "62daccfca06619c50be25543addde8b16ee334b323897ab41336ee2eb09f7606", "ranked": "3566038968b81f8fd9c084edc39e4bcaf344da5a064d770d75b0888feb411a03", "context": "a13f4425cb7606d77776cab89c8319e5e3f944dff13d50d13f13b2f4630631d8", "passages": "34f3937b335d53b0548878eb8fbd64c1d3b03c16ec7a5b9b38bf06a1fd8fcc57"}}
+  ],
+  "saved_output_checks": [
+    {"question": "Does exercise improve sleep quality in adults?", "articles": 10, "verified_quotations": 3, "verified_passages": 17, "synthesis_findings_with_verified_references": 0, "answer_status": "partial", "semantic_quality_checked": false, "matched_prompts": 2, "article_order_identical": true, "answer_identical": true, "passages_identical": true, "max_vector_delta": 1.4528632164001465e-07},
+    {"question": "Does regular exercise improve sleep quality in adults?", "article_order_identical": true, "passages_identical": true, "current_prompts_identical": true, "answer_replayed": false, "reason": "earlier selector prompt differs"},
+    {"question": "What are the top 5 lifestyle habits for improving symptoms of depression?", "article_order_identical": true, "passages_identical": true, "current_prompts_identical": true, "answer_replayed": false, "reason": "earlier selector prompt differs"}
+  ]
+}

@@ -98,7 +98,17 @@ def verify(directory, response=None):
         returned = strict_json(response.read_bytes())
         if returned["request_id"] != job["request_id"] or returned["result"] != job["result"]:
             raise ValueError("HTTP response differs from the stored job")
-    result = job["result"]
+    counts = audit_result(directory, job["result"])
+    if job["request"]["generate"]:
+        if not counts["verified_quotations"]:
+            raise ValueError("No cited findings to verify")
+    elif counts["verified_quotations"] or counts["answer_status"] != "not_requested":
+        raise ValueError("Unexpected search-only answer")
+    return counts
+
+
+def audit_result(directory, result):
+    """Check all published spans, including the passages retained on abstention."""
     snapshot = load_snapshot(directory / "run/snapshot")
     manifest = snapshot.manifest
     if manifest["snapshot_id"] != result["search"]["snapshot_id"]:
@@ -123,11 +133,6 @@ def verify(directory, response=None):
             count += 1
     if "study_evidence" in result and result["answer"].get("answer_style") == "source-findings":
         selected_results(result["answer"]["claims"], result["study_evidence"])
-    if job["request"]["generate"]:
-        if not count:
-            raise ValueError("No cited findings to verify")
-    elif count or result["answer"]["status"] != "not_requested":
-        raise ValueError("Unexpected search-only answer")
     return {"articles": len(records), "verified_quotations": count, "verified_passages": verify_studies(result, records),
             "synthesis_findings_with_verified_references": verify_synthesis(result["answer"]),
             "answer_status": result["answer"]["status"], "semantic_quality_checked": False}
